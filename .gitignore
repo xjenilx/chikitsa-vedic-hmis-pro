@@ -12,6 +12,12 @@ dist
 dist-ssr
 *.local
 
+# Environment files — NEVER commit API keys
+.env
+.env.local
+.env.*.local
+.env.production
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,3 +28,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Server data (snapshot)
+server/data/
