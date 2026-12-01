@@ -1,0 +1,9 @@
+{
+  "name": "Chikitsa Vedic HMIS Pro",
+  "description": "The world's most advanced Hospital Management Information System (HMIS) with Gemini-powered Clinical Decision Support (CDSS), Visual Ward Mapping, and Vedic Biomarker Integration.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}

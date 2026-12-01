@@ -1,0 +1,99 @@
+/* Custom scrollbar used across dashboard panels */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 20px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Smooth scrolling for main content areas */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Progress bar fill animation (used for burnout/risk meters) */
+.animate-progress {
+  animation: progressGrow 1s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes progressGrow {
+  from { width: 0; }
+}
+
+/* Slide-in from the right (modals, drawers, toasts) */
+.animate-slide-in {
+  animation: slideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Subtle hover lift used across interactive cards */
+.hover-lift {
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-4px);
+}
+
+/* ─────────────────────────── DARK THEME ───────────────────────────
+   App-wide dark mode. Activated by <html class="dark"> (ThemeContext).
+   Strategy: override the neutral surface/text/border utility classes under
+   .dark. These `.dark .<class>` rules (specificity 0,2,0) beat the bare
+   Tailwind utilities (0,1,0) without !important. Colored accents and the
+   intentional `dark:` variants in Layout are left untouched. */
+
+.dark body { background-color: #020617; color-scheme: dark; }
+
+/* Surfaces */
+.dark .bg-white { background-color: #1e293b; }        /* cards → slate-800 */
+.dark .bg-slate-50 { background-color: #0f172a; }      /* page/panel → slate-900 */
+.dark .bg-slate-100 { background-color: #1e293b; }     /* inputs, badges → slate-800 */
+.dark .bg-slate-200 { background-color: #334155; }     /* tracks → slate-700 */
+
+/* Hover states (dark variants of the same surfaces) */
+.dark .hover\:bg-slate-50:hover { background-color: #1e293b; }
+.dark .hover\:bg-slate-100:hover { background-color: #334155; }
+.dark .hover\:bg-slate-200:hover { background-color: #475569; }
+.dark .hover\:bg-white:hover { background-color: #334155; }
+.dark .hover\:bg-slate-50\/50:hover { background-color: rgba(30, 41, 59, 0.5); }
+
+/* Translucent slate fills (rows, chips) */
+.dark .bg-slate-50\/50 { background-color: rgba(30, 41, 59, 0.5); }
+
+/* Text — invert to light greys */
+.dark .text-slate-900 { color: #f1f5f9; }
+.dark .text-slate-800 { color: #e2e8f0; }
+.dark .text-slate-700 { color: #cbd5e1; }
+.dark .text-slate-600 { color: #94a3b8; }
+.dark .text-slate-500 { color: #94a3b8; }
+.dark .text-slate-400 { color: #64748b; }
+.dark .text-slate-300 { color: #64748b; }
+
+/* Borders & dividers */
+.dark .border-slate-100 { border-color: #334155; }
+.dark .border-slate-200 { border-color: #334155; }
+.dark .border-slate-50 { border-color: #1e293b; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b; }
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #334155; }
+
+/* Inputs keep a dark field with light caret */
+.dark input, .dark select, .dark textarea { color: #e2e8f0; }
+.dark input::placeholder, .dark textarea::placeholder { color: #475569; }
+
+/* Scrollbars in dark */
+.dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; }
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+.dark ::-webkit-scrollbar-thumb { background: #334155; }
+
+/* Keep focus rings legible on dark (soften the pale-blue tints) */
+.dark .focus\:ring-blue-100 { --tw-ring-color: rgba(37, 99, 235, 0.25); }
+
