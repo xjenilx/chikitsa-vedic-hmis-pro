@@ -1,408 +1,439 @@
 import React, { useState, useEffect } from 'react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts';
-import { 
-  Users, DollarSign, Activity, Shield, Siren, ShieldAlert, Waves, Layers, Navigation, Truck, UserPlus, Search, X 
-} from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell, LineChart, Line, PieChart, Pie } from 'recharts';
+import { Users, DollarSign, Activity, Truck, UserPlus, Search, X, Edit2, Trash2, Bed, AlertTriangle, TrendingUp, Shield } from 'lucide-react';
 import { getPatients, getUsers, getBedStatus, getAmbulances, getBeds, addUser, generateId, getBills, getFeedbacks, updateAmbulance, updateUser as dbUpdateUser } from '../services/mockDatabase';
 import { useToast } from '../components/Toast';
-import { User, Role, Ambulance, Bed } from '../types';
+import { User, Role, Ambulance, Bed as BedType } from '../types';
 
-const VisualBedNode: React.FC<{ bed: Bed }> = ({ bed }) => {
-  const statusColors: any = {
-    'Available': 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
-    'Occupied': 'bg-blue-600/10 text-blue-400 border-blue-600/20',
-    'Maintenance': 'bg-amber-500/10 text-amber-500 border-amber-500/20',
-    'Cleaning': 'bg-slate-400/10 text-slate-400 border-slate-400/20',
-    'Reserved': 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
-  };
+type Tab = 'overview' | 'beds' | 'staff' | 'ambulance';
 
-  return (
-    <div className={`p-6 rounded-[2.5rem] border-2 transition-all group relative overflow-hidden ${statusColors[bed.status]} ${bed.priority === 'Critical' ? 'animate-pulse shadow-[0_0_30px_rgba(239,68,68,0.2)] border-rose-600/50' : ''}`}>
-      <div className="flex justify-between items-start mb-4">
-        <p className="text-[10px] font-black uppercase tracking-widest opacity-60">#{bed.number}</p>
-        <div className={`h-2.5 w-2.5 rounded-full ${bed.status === 'Available' ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'bg-blue-500'}`}></div>
-      </div>
-      <div className="relative z-10">
-        <h4 className="font-black text-xl tracking-tighter leading-none mb-1 text-slate-900">{bed.patientName || 'Vacant Node'}</h4>
-        <p className="text-[8px] font-bold uppercase tracking-widest opacity-50">{bed.department} • {bed.type}</p>
-      </div>
-      {bed.vitalsAlert && (
-        <div className="absolute top-0 right-0 p-2 text-rose-600">
-          <ShieldAlert className="h-5 w-5 animate-bounce" />
-        </div>
-      )}
-    </div>
-  );
+const STATUS_BADGE: Record<string, string> = {
+  Available:   'bg-emerald-100 text-emerald-700 border-emerald-200',
+  Occupied:    'bg-blue-100 text-blue-700 border-blue-200',
+  Cleaning:    'bg-amber-100 text-amber-700 border-amber-200',
+  Maintenance: 'bg-orange-100 text-orange-700 border-orange-200',
+  Reserved:    'bg-purple-100 text-purple-700 border-purple-200',
 };
 
+const AMB_BADGE: Record<string, string> = {
+  Available:   'bg-emerald-100 text-emerald-700 border-emerald-200',
+  'On-Call':   'bg-blue-100 text-blue-700 border-blue-200',
+  Maintenance: 'bg-amber-100 text-amber-700 border-amber-200',
+};
+
+const KpiCard: React.FC<{ label: string; value: string | number; sub?: string; icon: React.ElementType; color: string; trend?: string }> = ({ label, value, sub, icon: Icon, color, trend }) => (
+  <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-5">
+    <div className="flex items-center justify-between mb-3">
+      <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{label}</span>
+      <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${color}`}>
+        <Icon className="h-4.5 w-4.5" />
+      </div>
+    </div>
+    <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
+    {(sub || trend) && (
+      <p className={`text-xs mt-1 ${trend?.startsWith('+') ? 'text-emerald-600' : 'text-gray-400'}`}>
+        {trend || sub}
+      </p>
+    )}
+  </div>
+);
+
 const AdminDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'pulse' | 'hr' | 'trauma' | 'ward'>('pulse');
+  const [tab, setTab] = useState<Tab>('overview');
   const [users, setUsers] = useState<User[]>([]);
   const [patientsCount, setPatientsCount] = useState(0);
   const [ambulances, setAmbulances] = useState<Ambulance[]>([]);
   const [bedStatus, setBedStatus] = useState<any[]>([]);
-  const [beds, setBeds] = useState<Bed[]>([]);
-  const [surgeAlert, setSurgeAlert] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showOnboard, setShowOnboard] = useState(false);
-  const [showEditStaff, setShowEditStaff] = useState<User | null>(null);
-  const [editStaffForm, setEditStaffForm] = useState({ name: '', role: Role.DOCTOR, email: '', department: '', status: 'Online' as User['status'] });
-  const [newStaff, setNewStaff] = useState({ name: '', role: Role.DOCTOR, email: '', department: '' });
+  const [beds, setBeds] = useState<BedType[]>([]);
   const [liveRevenue, setLiveRevenue] = useState(0);
   const [liveComplaints, setLiveComplaints] = useState(0);
+  const [searchStaff, setSearchStaff] = useState('');
+  const [searchBeds, setSearchBeds] = useState('');
+  const [showOnboard, setShowOnboard] = useState(false);
+  const [showEditStaff, setShowEditStaff] = useState<User | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', role: Role.DOCTOR, email: '', department: '', status: 'Online' as User['status'] });
+  const [newStaff, setNewStaff] = useState({ name: '', role: Role.DOCTOR, email: '', department: '' });
   const { toast } = useToast();
 
   useEffect(() => {
     refresh();
-    const handleRefresh = () => refresh();
-    window.addEventListener('storage', handleRefresh);
-    const surgeInterval = setInterval(() => setSurgeAlert(prev => !prev), 2000);
-    return () => {
-      window.removeEventListener('storage', handleRefresh);
-      clearInterval(surgeInterval);
-    }
+    const id = window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
   }, []);
 
-  const refresh = () => {
+  function refresh() {
     setUsers(getUsers());
     setPatientsCount(getPatients().length);
     setAmbulances(getAmbulances());
     setBedStatus(getBedStatus());
     setBeds(getBeds());
-    // Live revenue: sum of all paid + partial bills
     const bills = getBills();
-    setLiveRevenue(bills.reduce((sum, b) => sum + (b.status !== 'Unpaid' ? b.total : 0), 0));
-    // Complaints count from feedback
+    setLiveRevenue(bills.reduce((s, b) => s + (b.status !== 'Unpaid' ? b.total : 0), 0));
     setLiveComplaints(getFeedbacks().length);
-  };
+  }
+
+  const totalBeds = beds.length;
+  const occupiedBeds = beds.filter(b => b.status === 'Occupied').length;
+  const occupancyPct = totalBeds ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+  const alertBeds = beds.filter(b => b.vitalsAlert);
+  const availAmbs = ambulances.filter(a => a.status === 'Available').length;
 
   const handleOnboard = () => {
-    if (!newStaff.name.trim() || !newStaff.email.trim()) {
-      toast.error('Name and email are required.', 'Missing details');
-      return;
-    }
-    addUser({
-      id: generateId(),
-      name: newStaff.name.trim(),
-      role: newStaff.role,
-      email: newStaff.email.trim(),
-      department: newStaff.department || undefined,
-      status: 'Online',
-      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newStaff.name)}`,
-    });
-    toast.success(`${newStaff.name.trim()} onboarded to the faculty registry.`, 'Staff added');
+    if (!newStaff.name.trim() || !newStaff.email.trim()) { toast.error('Name and email are required.', 'Validation'); return; }
+    addUser({ id: generateId(), name: newStaff.name.trim(), role: newStaff.role, email: newStaff.email.trim(), department: newStaff.department || undefined, status: 'Online', avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newStaff.name)}&backgroundColor=b6e3f4` });
+    toast.success(`${newStaff.name.trim()} added to staff registry.`, 'Staff added');
     setShowOnboard(false);
     setNewStaff({ name: '', role: Role.DOCTOR, email: '', department: '' });
-  };
-
-  const handleInterceptAmbulance = (amb: Ambulance) => {
-    const nextStatus: Record<Ambulance['status'], Ambulance['status']> = {
-      Available: 'On-Call',
-      'On-Call': 'Available',
-      Maintenance: 'Available',
-    };
-    updateAmbulance(amb.id, { status: nextStatus[amb.status] });
-    toast.info(`${amb.plate} → ${nextStatus[amb.status]}`, 'Ambulance status updated');
     refresh();
   };
 
-  const handleEditStaff = (u: User) => {
-    setEditStaffForm({ name: u.name, role: u.role, email: u.email || '', department: u.department || '', status: u.status });
-    setShowEditStaff(u);
-  };
-
   const handleSaveEdit = () => {
-    if (!showEditStaff) return;
-    if (!editStaffForm.name.trim()) { toast.error('Name is required.', 'Validation'); return; }
-    dbUpdateUser({ id: showEditStaff.id, name: editStaffForm.name.trim(), role: editStaffForm.role, email: editStaffForm.email.trim(), department: editStaffForm.department || undefined, status: editStaffForm.status as User['status'] });
-    toast.success(`${editStaffForm.name.trim()} profile updated.`, 'Saved');
+    if (!showEditStaff || !editForm.name.trim()) { toast.error('Name is required.', 'Validation'); return; }
+    dbUpdateUser({ id: showEditStaff.id, name: editForm.name.trim(), role: editForm.role, email: editForm.email.trim(), department: editForm.department || undefined, status: editForm.status as User['status'] });
+    toast.success('Staff record updated.', 'Saved');
     setShowEditStaff(null);
     refresh();
   };
 
-  const handleDeleteStaff = (u: User) => {
-    if (!window.confirm(`Remove ${u.name} from the faculty registry?`)) return;
-    // Filter them out of localStorage directly
-    const updated = getUsers().filter(x => x.id !== u.id);
-    localStorage.setItem('chikitsa_pro_v3_users', JSON.stringify(updated));
-    window.dispatchEvent(new CustomEvent('chikitsa-update'));
-    toast.success(`${u.name} removed from registry.`, 'Deleted');
+  const handleInterceptAmb = (amb: Ambulance) => {
+    const next: Record<Ambulance['status'], Ambulance['status']> = { Available: 'On-Call', 'On-Call': 'Available', Maintenance: 'Available' };
+    updateAmbulance(amb.id, { status: next[amb.status] });
+    toast.info(`${amb.plate} → ${next[amb.status]}`, 'Status updated');
     refresh();
   };
 
+  const filteredStaff = users.filter(u =>
+    u.name.toLowerCase().includes(searchStaff.toLowerCase()) ||
+    u.role.toLowerCase().includes(searchStaff.toLowerCase()) ||
+    (u.department || '').toLowerCase().includes(searchStaff.toLowerCase())
+  );
+
+  const filteredBeds = beds.filter(b =>
+    b.number.includes(searchBeds) ||
+    b.department.toLowerCase().includes(searchBeds.toLowerCase()) ||
+    (b.patientName || '').toLowerCase().includes(searchBeds.toLowerCase())
+  );
+
+  const TABS: { id: Tab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'beds', label: `Beds (${beds.length})` },
+    { id: 'staff', label: `Staff (${users.length})` },
+    { id: 'ambulance', label: `Ambulance (${ambulances.length})` },
+  ];
+
+  const inputCls = 'w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all';
+
   return (
-    <div className="space-y-12 pb-24 animate-fade-in">
-      <div className="flex flex-col md:flex-row justify-between items-end gap-8">
+    <div className="space-y-5">
+      {/* Page header */}
+      <div className="flex items-center justify-between">
         <div>
-           <h2 className="text-7xl font-black text-slate-900 tracking-tighter uppercase leading-none">Command Hub</h2>
-           <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em] mt-4">Nerve Center • Institutional Nerve System • Live Metrics</p>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Hospital Dashboard</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Chikitsa MHBC Hospital · Real-time operations</p>
         </div>
-        <div className="flex bg-white rounded-[2.5rem] p-3 shadow-sm border border-slate-100">
-           {[
-             { id: 'pulse', icon: Activity, label: 'Pulse' },
-             { id: 'ward', icon: Layers, label: 'Visual Ward' },
-             { id: 'hr', icon: Users, label: 'Faculty' },
-             { id: 'trauma', icon: Siren, label: 'Trauma' }
-           ].map(t => (
-             <button key={t.id} onClick={() => setActiveTab(t.id as any)} className={`px-10 py-5 rounded-[2rem] text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-3 ${activeTab === t.id ? 'bg-slate-900 text-white shadow-2xl' : 'text-slate-400 hover:text-slate-600'}`}>
-               <t.icon className="h-4 w-4" /> {t.label}
-             </button>
-           ))}
+        <div className="text-xs text-gray-400 dark:text-gray-500 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-md px-3 py-1.5">
+          {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
         </div>
       </div>
 
-      {activeTab === 'pulse' && (
-        <div className="space-y-12">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {[
-              { title: 'Total Census', value: patientsCount, icon: Users, color: 'text-blue-600' },
-              { title: 'Surge Capacity', value: `${bedStatus.length ? Math.round(bedStatus.reduce((s, d) => s + (d.total > 0 ? ((d.total - d.available) / d.total) * 100 : 0), 0) / bedStatus.length) : 0}%`, icon: Activity, color: 'text-amber-600' },
-              { title: 'Revenue Settled', value: liveRevenue > 0 ? `₹${(liveRevenue/100000).toFixed(1)}L` : '₹0', icon: DollarSign, color: 'text-emerald-600' },
-              { title: 'Feedback Count', value: liveComplaints, icon: Shield, color: 'text-indigo-600' }
-            ].map((stat, i) => (
-              <div key={i} className="bg-white p-12 rounded-[4rem] border border-slate-100 relative overflow-hidden group hover:shadow-2xl transition-all">
-                <div className={`absolute top-0 right-0 p-8 opacity-5 group-hover:rotate-12 transition-all ${stat.color}`}><stat.icon className="h-48 w-48" /></div>
-                <div className="relative z-10">
-                  <div className={`p-6 rounded-[2.2rem] shadow-inner bg-slate-50 ${stat.color} w-fit mb-12`}><stat.icon className="h-8 w-8" /></div>
-                  <h3 className="text-6xl font-black text-slate-900 tracking-tighter mb-2">{stat.value}</h3>
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">{stat.title}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+      {/* KPI strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <KpiCard label="Total Patients" value={patientsCount} sub="Registered in HMIS" icon={Users} color="bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400" />
+        <KpiCard label="Bed Occupancy" value={`${occupancyPct}%`} sub={`${occupiedBeds} / ${totalBeds} beds`} icon={Bed} color="bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400" />
+        <KpiCard label="Revenue Settled" value={liveRevenue > 0 ? `₹${(liveRevenue / 1000).toFixed(0)}K` : '₹0'} sub="From paid invoices" icon={DollarSign} color="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400" />
+        <KpiCard label="Active Staff" value={users.filter(u => u.status === 'Online').length} sub={`${users.length} total registered`} icon={Shield} color="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400" />
+      </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-            <div className="lg:col-span-8 bg-white p-16 rounded-[5rem] shadow-sm border border-slate-100 min-h-[550px] flex flex-col">
-              <h3 className="text-3xl font-black text-slate-800 mb-12 uppercase tracking-tighter">Institutional Bed Flow</h3>
-              <div className="flex-1 w-full" style={{ minHeight: '400px' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={bedStatus}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9"/>
-                    <XAxis 
-                      dataKey="department" 
-                      axisLine={false} 
-                      tickLine={false} 
-                      tick={{fill: '#94a3b8', fontSize: 10, fontWeight: 'bold'} as any}
-                    />
-                    <YAxis 
-                      axisLine={false} 
-                      tickLine={false} 
-                      tick={{fill: '#94a3b8', fontSize: 10} as any}
-                    />
-                    <Tooltip 
-                      cursor={{fill: '#f8fafc'}} 
-                      contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 25px 50px -12px rgb(0 0 0 / 0.1)'}}
-                    />
-                    <Bar dataKey="total" fill="#0f172a" radius={[20, 20, 0, 0]} barSize={60}>
-                       {bedStatus.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.surgeScore > 75 ? '#f43f5e' : '#0f172a'} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            <div className="lg:col-span-4 bg-slate-950 p-16 rounded-[5rem] text-white relative overflow-hidden shadow-2xl flex flex-col justify-between">
-              <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none"><Waves className="h-96 w-96 text-blue-500 rotate-45" /></div>
-              <div>
-                <h3 className="text-4xl font-black mb-6 uppercase tracking-tighter text-blue-500">Resource Pulse</h3>
-                <p className="text-slate-400 font-medium leading-relaxed">Medical Oxygen, Reserve Blood, and Power grid status.</p>
-              </div>
-              <div className="space-y-8">
-                <div className="bg-white/5 p-10 rounded-[3rem] border border-white/10">
-                  <p className="text-blue-500 font-black uppercase text-[10px] mb-2 tracking-widest">Global O2 Reserve</p>
-                  <p className="text-5xl font-black">94.2%</p>
-                </div>
-                <div className="bg-white/5 p-10 rounded-[3rem] border border-white/10">
-                   <p className="text-amber-500 font-black uppercase text-[10px] mb-2 tracking-widest">Surge Buffer</p>
-                   <p className="text-5xl font-black">28% <span className="text-xs text-rose-500">RESTRICTED</span></p>
-                </div>
-              </div>
-            </div>
+      {/* Alert strip */}
+      {alertBeds.length > 0 && (
+        <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-lg px-4 py-3 flex items-start gap-3">
+          <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">Vitals Alert — {alertBeds.length} bed{alertBeds.length > 1 ? 's' : ''} require immediate attention</p>
+            <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{alertBeds.map(b => `Bed ${b.number} · ${b.patientName}`).join(' · ')}</p>
           </div>
         </div>
       )}
 
-      {activeTab === 'ward' && (
-        <div className="animate-fade-in space-y-12">
-           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-              {Array.from(new Set(beds.map(b => b.department))).map(dept => (
-                <div key={dept} className="bg-white p-12 rounded-[5rem] border border-slate-100 shadow-sm flex flex-col">
-                   <h3 className="text-3xl font-black text-slate-900 mb-10 uppercase tracking-tighter">{dept} Sector</h3>
-                   <div className="grid grid-cols-2 gap-4">
-                      {beds.filter(b => b.department === dept).map(bed => (
-                        <VisualBedNode key={bed.id} bed={bed} />
+      {/* Tab bar */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg">
+        <div className="flex border-b border-gray-200 dark:border-gray-800 px-4">
+          {TABS.map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)} className={`px-4 py-3 text-sm font-medium border-b-2 transition-all -mb-px ${tab === t.id ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="p-5">
+
+          {/* ── OVERVIEW ── */}
+          {tab === 'overview' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Bed flow chart */}
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-4">Bed Occupancy by Department</h3>
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={bedStatus} barSize={28}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                      <XAxis dataKey="department" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 } as any} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 } as any} />
+                      <Tooltip contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', fontSize: 12 }} />
+                      <Bar dataKey="total" radius={[4, 4, 0, 0]}>
+                        {bedStatus.map((e, i) => <Cell key={i} fill={e.surgeScore > 75 ? '#ef4444' : '#3b82f6'} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="flex items-center gap-4 mt-3 text-xs text-gray-500 dark:text-gray-400">
+                  <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-500 inline-block" /> Normal</span>
+                  <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-red-500 inline-block" /> High surge (&gt;75%)</span>
+                </div>
+              </div>
+
+              {/* Quick stats */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Live Resource Status</h3>
+                {[
+                  { label: 'Ambulance availability', value: `${availAmbs} / ${ambulances.length} units`, pct: ambulances.length ? Math.round((availAmbs / ambulances.length) * 100) : 0, color: 'bg-emerald-500' },
+                  { label: 'Bed occupancy', value: `${occupiedBeds} / ${totalBeds} beds`, pct: occupancyPct, color: occupancyPct > 80 ? 'bg-red-500' : 'bg-blue-500' },
+                  { label: 'Staff on duty', value: `${users.filter(u => u.status === 'Online').length} / ${users.length} staff`, pct: users.length ? Math.round((users.filter(u => u.status === 'Online').length / users.length) * 100) : 0, color: 'bg-indigo-500' },
+                ].map(r => (
+                  <div key={r.label} className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+                    <div className="flex justify-between items-center mb-2">
+                      <p className="text-sm text-gray-700 dark:text-gray-300 font-medium">{r.label}</p>
+                      <span className="text-xs font-semibold text-gray-900 dark:text-white">{r.value}</span>
+                    </div>
+                    <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full transition-all duration-700 ${r.color}`} style={{ width: `${r.pct}%` }} />
+                    </div>
+                    <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">{r.pct}% utilisation</p>
+                  </div>
+                ))}
+
+                {/* Dept breakdown table */}
+                <div className="border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 dark:bg-gray-800">
+                      <tr><th className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Department</th><th className="text-right px-4 py-2.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Total</th><th className="text-right px-4 py-2.5 text-xs font-semibold text-gray-500 dark:text-gray-400">Available</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                      {bedStatus.slice(0, 5).map((d, i) => (
+                        <tr key={i} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                          <td className="px-4 py-2.5 text-gray-900 dark:text-white font-medium">{d.department}</td>
+                          <td className="px-4 py-2.5 text-right text-gray-600 dark:text-gray-300">{d.total}</td>
+                          <td className="px-4 py-2.5 text-right"><span className={`font-semibold ${d.available === 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{d.available}</span></td>
+                        </tr>
                       ))}
-                   </div>
+                    </tbody>
+                  </table>
                 </div>
-              ))}
-           </div>
-        </div>
-      )}
-
-      {activeTab === 'trauma' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 animate-fade-in">
-           <div className="lg:col-span-4 space-y-12">
-              <div className="bg-rose-600 rounded-[5rem] p-16 text-white shadow-2xl relative overflow-hidden group">
-                 <div className={`absolute top-0 right-0 p-12 opacity-10 transition-all ${surgeAlert ? 'scale-125 rotate-12' : 'scale-100 rotate-0'}`}><Siren className="h-80 w-80" /></div>
-                 <h3 className="text-5xl font-black mb-3 uppercase tracking-tighter leading-none">ER Trauma Node</h3>
-                 <p className="text-rose-200 font-black text-[10px] uppercase tracking-widest mb-16">High Priority Alert Sector 4</p>
-                 <div className="space-y-6 relative z-10">
-                    <div className="flex justify-between items-center bg-white/10 p-8 rounded-[2.5rem] border border-white/10 backdrop-blur-md"><span className="text-xs font-black uppercase tracking-widest">Active Triage</span><span className="text-5xl font-black">{String(ambulances.filter(a => a.status === 'On-Call').length).padStart(2, '0')}</span></div>
-                    <div className="flex justify-between items-center bg-white/10 p-8 rounded-[2.5rem] border border-white/10 backdrop-blur-md"><span className="text-xs font-black uppercase tracking-widest">Transit Nodes</span><span className="text-5xl font-black">{String(ambulances.filter(a => a.traumaLevel === 'Critical' || a.traumaLevel === 'Mass-Casualty').length).padStart(2, '0')}</span></div>
-                 </div>
               </div>
-           </div>
-           <div className="lg:col-span-8 bg-white rounded-[5rem] p-16 shadow-sm border border-slate-100 min-h-[700px] flex flex-col">
-              <div className="flex justify-between items-center mb-12">
-                 <h3 className="text-4xl font-black text-slate-900 uppercase tracking-tighter flex items-center gap-6"><Navigation className="h-10 w-10 text-rose-600" /> Trauma Radar</h3>
-                 <div className="px-6 py-2 bg-emerald-50 text-emerald-600 rounded-full text-[10px] font-black uppercase tracking-widest border border-emerald-100">Live Telemetry Link Active</div>
-              </div>
-              <div className="flex-1 bg-slate-950 rounded-[4rem] border-4 border-white shadow-2xl relative flex items-center justify-center p-12 overflow-hidden">
-                 <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1524661135-423995f22d0b?auto=format&fit=crop&q=80&w=2000')] bg-cover opacity-10 grayscale"></div>
-                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full relative z-10">
-                    {ambulances.map(amb => (
-                       <div key={amb.id} className="p-12 bg-white rounded-[4rem] shadow-xl border border-slate-50 group hover:scale-105 transition-all">
-                          <div className="flex justify-between items-start mb-10">
-                            <div className="p-6 bg-slate-900 rounded-[2.2rem] text-white shadow-lg"><Truck className="h-10 w-10" /></div>
-                            <span className={`px-5 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest ${amb.status === 'Available' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>{amb.status}</span>
-                          </div>
-                          <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Pilot: {amb.driverName}</p>
-                          <p className="font-black text-slate-800 text-4xl tracking-tighter">{amb.plate}</p>
-                          <div className="mt-12 pt-10 border-t border-slate-50 flex justify-between items-center">
-                             <div className="flex items-center gap-2"><div className="h-2 w-2 bg-rose-600 rounded-full animate-ping"></div><p className="text-[10px] font-black text-rose-600 uppercase tracking-widest">{amb.traumaLevel} Trauma</p></div>
-                             <button onClick={() => handleInterceptAmbulance(amb)} className="text-[10px] font-black text-blue-600 uppercase underline decoration-2 underline-offset-4 hover:text-blue-800 transition-colors">Intercept Signal</button>
-                          </div>
-                       </div>
-                    ))}
-                 </div>
-              </div>
-           </div>
-        </div>
-      )}
-
-      {activeTab === 'hr' && (
-        <div className="space-y-12 animate-fade-in">
-           <div className="flex gap-8">
-              <div className="flex-1 bg-white px-12 py-8 rounded-[3.5rem] border border-slate-100 shadow-sm flex items-center gap-8 group">
-                 <Search className="h-10 w-10 text-slate-200 group-focus-within:text-blue-600 transition-all" />
-                 <input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full outline-none font-black text-3xl placeholder:text-slate-200 bg-transparent" placeholder="Faculty Registry Filter..." />
-              </div>
-              <button onClick={() => setShowOnboard(true)} className="bg-blue-600 text-white px-16 py-8 rounded-[3.5rem] font-black uppercase text-xs tracking-widest shadow-2xl flex items-center gap-4 hover:bg-blue-700 transition-all shadow-blue-600/20"><UserPlus className="h-8 w-8" /> Onboard Staff</button>
-           </div>
-           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12">
-              {users.filter(u => u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.role.toLowerCase().includes(searchTerm.toLowerCase())).map(u => (
-                <div key={u.id} className="bg-white p-12 rounded-[5rem] border border-slate-100 hover:shadow-2xl transition-all group relative overflow-hidden">
-                   <div className="flex items-center gap-10 mb-12">
-                      <div className="relative">
-                        <div className={`absolute -inset-2 rounded-full blur-lg opacity-40 transition-all ${u.status === 'Online' ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
-                        <img src={u.avatar} className="h-32 w-32 rounded-[3.5rem] object-cover relative z-10 border-4 border-white shadow-2xl" />
-                      </div>
-                      <div>
-                         <h4 className="font-black text-4xl text-slate-900 tracking-tighter leading-none">{u.name}</h4>
-                         <div className="flex items-center gap-3 mt-4">
-                            <span className={`h-3 w-3 rounded-full ${u.status === 'Online' || u.status === 'Emergency' ? 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]'}`}></span>
-                            <p className="text-[10px] font-black uppercase text-blue-600 tracking-widest">{u.role} • {u.status}</p>
-                         </div>
-                      </div>
-                   </div>
-                   <div className="space-y-6 pt-10 border-t border-slate-50">
-                      <div className="flex justify-between items-center"><span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Resilience Threshold</span><span className={`font-black text-xl tracking-tighter ${u.burnoutRisk && u.burnoutRisk > 30 ? 'text-rose-600' : 'text-emerald-600'}`}>{u.burnoutRisk || 0}%</span></div>
-                      <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden shadow-inner"><div className={`h-full transition-all duration-1000 ${u.burnoutRisk && u.burnoutRisk > 30 ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{width: `${u.burnoutRisk || 0}%`}}></div></div>
-                   <div className="flex gap-3 pt-6 mt-2">
-                     <button onClick={() => handleEditStaff(u)} className="flex-1 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 text-slate-500 py-3 rounded-2xl font-black uppercase text-[9px] tracking-widest transition-all">Edit</button>
-                     <button onClick={() => handleDeleteStaff(u)} className="flex-1 bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-slate-500 py-3 rounded-2xl font-black uppercase text-[9px] tracking-widest transition-all">Remove</button>
-                   </div>
-                   </div>
-                </div>
-              ))}
-           </div>
-        </div>
-      )}
-
-      {showOnboard && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><UserPlus className="h-6 w-6" /></div>
-                <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">Onboard Faculty</h3>
-              </div>
-              <button onClick={() => setShowOnboard(false)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-500" /></button>
             </div>
-            <div className="p-10 space-y-6">
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Full Name</label>
-                <input value={newStaff.name} onChange={(e) => setNewStaff({ ...newStaff, name: e.target.value })} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" placeholder="Dr. ..." />
+          )}
+
+          {/* ── BEDS ── */}
+          {tab === 'beds' && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <input value={searchBeds} onChange={e => setSearchBeds(e.target.value)} placeholder="Search beds…" className={`${inputCls} pl-9`} />
+                </div>
+                <div className="flex gap-2 ml-auto">
+                  {Object.keys(STATUS_BADGE).map(s => <span key={s} className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${STATUS_BADGE[s]}`}>{beds.filter(b => b.status === s).length} {s}</span>)}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Role</label>
-                  <select value={newStaff.role} onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value as Role })} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
-                    <option value={Role.DOCTOR}>Doctor</option>
-                    <option value={Role.NURSE}>Nurse</option>
-                    <option value={Role.PHARMACIST}>Pharmacist</option>
-                    <option value={Role.RECEPTIONIST}>Receptionist</option>
-                    <option value={Role.LAB_TECHNICIAN}>Lab Technician</option>
+
+              <div className="border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      {['Bed No.', 'Department', 'Type', 'Patient', 'Status', 'Priority'].map(h => (
+                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {filteredBeds.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-400">No beds match the search.</td></tr>
+                    ) : filteredBeds.map(b => (
+                      <tr key={b.id} className={`hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${b.vitalsAlert ? 'bg-red-50/50 dark:bg-red-950/10' : ''}`}>
+                        <td className="px-4 py-3 font-mono font-medium text-gray-900 dark:text-white">{b.number}</td>
+                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{b.department}</td>
+                        <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{b.type}</td>
+                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{b.patientName || <span className="text-gray-400">—</span>}</td>
+                        <td className="px-4 py-3"><span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${STATUS_BADGE[b.status] || 'bg-gray-100 text-gray-600'}`}>{b.status}</span></td>
+                        <td className="px-4 py-3">
+                          {b.vitalsAlert
+                            ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 text-[11px] font-medium"><AlertTriangle className="h-3 w-3" /> Vitals Alert</span>
+                            : b.priority ? <span className="text-xs text-gray-500 dark:text-gray-400">{b.priority}</span> : <span className="text-gray-300">—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── STAFF ── */}
+          {tab === 'staff' && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <input value={searchStaff} onChange={e => setSearchStaff(e.target.value)} placeholder="Search staff…" className={`${inputCls} pl-9`} />
+                </div>
+                <button onClick={() => setShowOnboard(true)} className="ml-auto flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-all shadow-sm">
+                  <UserPlus className="h-4 w-4" /> Add Staff
+                </button>
+              </div>
+
+              <div className="border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      {['Name', 'Role', 'Department', 'Email', 'Status', ''].map(h => (
+                        <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {filteredStaff.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-400">No staff match the search.</td></tr>
+                    ) : filteredStaff.map(u => (
+                      <tr key={u.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            {u.avatar
+                              ? <img src={u.avatar} className="w-8 h-8 rounded-full object-cover flex-shrink-0 ring-1 ring-gray-200 dark:ring-gray-700" alt={u.name} />
+                              : <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-xs font-bold text-blue-700 dark:text-blue-300 flex-shrink-0">{u.name[0]}</div>}
+                            <span className="font-medium text-gray-900 dark:text-white">{u.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3"><span className="text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-2 py-0.5 rounded font-medium">{u.role}</span></td>
+                        <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{u.department || '—'}</td>
+                        <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{u.email || '—'}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`w-2 h-2 rounded-full ${u.status === 'Online' ? 'bg-emerald-500' : u.status === 'Emergency' ? 'bg-red-500' : 'bg-amber-500'}`} />
+                            <span className="text-xs text-gray-500 dark:text-gray-400">{u.status}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1">
+                            <button onClick={() => { setEditForm({ name: u.name, role: u.role, email: u.email || '', department: u.department || '', status: u.status }); setShowEditStaff(u); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-all"><Edit2 className="h-3.5 w-3.5" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── AMBULANCE ── */}
+          {tab === 'ambulance' && (
+            <div className="space-y-4">
+              <div className="flex gap-2">
+                {[{ s: 'Available', c: 'emerald' }, { s: 'On-Call', c: 'blue' }, { s: 'Maintenance', c: 'amber' }].map(({ s, c }) => (
+                  <div key={s} className={`px-3 py-1.5 rounded-md border text-xs font-medium ${AMB_BADGE[s]}`}>
+                    {ambulances.filter(a => a.status === s).length} {s}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {ambulances.map(amb => (
+                  <div key={amb.id} className={`bg-white dark:bg-gray-900 border rounded-lg p-4 transition-all hover:shadow-md ${amb.status === 'On-Call' ? 'border-blue-200 dark:border-blue-800' : 'border-gray-200 dark:border-gray-800'}`}>
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${amb.status === 'Available' ? 'bg-emerald-50 dark:bg-emerald-900/20' : amb.status === 'On-Call' ? 'bg-blue-50 dark:bg-blue-900/20' : 'bg-amber-50 dark:bg-amber-900/20'}`}>
+                          <Truck className={`h-5 w-5 ${amb.status === 'Available' ? 'text-emerald-600' : amb.status === 'On-Call' ? 'text-blue-600' : 'text-amber-600'}`} />
+                        </div>
+                        <div>
+                          <p className="font-mono font-semibold text-sm text-gray-900 dark:text-white">{amb.plate}</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">{amb.type}</p>
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${AMB_BADGE[amb.status]}`}>{amb.status}</span>
+                    </div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 space-y-1 mb-4">
+                      <p>Driver: <span className="font-medium text-gray-700 dark:text-gray-300">{amb.driverName}</span></p>
+                      {amb.traumaLevel && <p>Trauma: <span className={`font-medium ${amb.traumaLevel === 'Critical' ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-300'}`}>{amb.traumaLevel}</span></p>}
+                    </div>
+                    {amb.status !== 'Maintenance' && (
+                      <button onClick={() => handleInterceptAmb(amb)} className="w-full text-xs font-medium py-2 rounded-md border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">
+                        {amb.status === 'Available' ? 'Dispatch' : 'Mark Available'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Add Staff Modal ── */}
+      {showOnboard && (
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowOnboard(false)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-gray-900 dark:text-white">Add Staff Member</h3>
+              <button onClick={() => setShowOnboard(false)} className="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Full Name *</label><input value={newStaff.name} onChange={e => setNewStaff(s => ({ ...s, name: e.target.value }))} className={inputCls} placeholder="Dr. ..." /></div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Role</label>
+                  <select value={newStaff.role} onChange={e => setNewStaff(s => ({ ...s, role: e.target.value as Role }))} className={inputCls}>
+                    {Object.values(Role).filter(r => r !== Role.PATIENT).map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Department</label>
-                  <input value={newStaff.department} onChange={(e) => setNewStaff({ ...newStaff, department: e.target.value })} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" placeholder="e.g. Cardiology" />
-                </div>
+                <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Department</label><input value={newStaff.department} onChange={e => setNewStaff(s => ({ ...s, department: e.target.value }))} className={inputCls} placeholder="e.g. Cardiology" /></div>
               </div>
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Email</label>
-                <input value={newStaff.email} onChange={(e) => setNewStaff({ ...newStaff, email: e.target.value })} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" placeholder="name@chikitsa.com" />
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Email *</label><input type="email" value={newStaff.email} onChange={e => setNewStaff(s => ({ ...s, email: e.target.value }))} className={inputCls} placeholder="name@chikitsa.com" /></div>
+              <div className="flex gap-3 pt-2">
+                <button onClick={() => setShowOnboard(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleOnboard} className="flex-1 px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-all shadow-sm">Add Member</button>
               </div>
-              <button onClick={handleOnboard} className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all shadow-xl">
-                Add to Registry
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Edit Staff Modal */}
+      {/* ── Edit Staff Modal ── */}
       {showEditStaff && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><Users className="h-6 w-6" /></div>
-                <div>
-                  <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">Edit Faculty</h3>
-                  <p className="text-xs text-slate-400 font-bold mt-0.5">{showEditStaff.id}</p>
-                </div>
-              </div>
-              <button onClick={() => setShowEditStaff(null)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-500" /></button>
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowEditStaff(null)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-gray-900 dark:text-white">Edit Staff — {showEditStaff.name}</h3>
+              <button onClick={() => setShowEditStaff(null)} className="p-1.5 rounded-md text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"><X className="h-4 w-4" /></button>
             </div>
-            <div className="p-10 space-y-5">
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Full Name</label>
-                <input value={editStaffForm.name} onChange={e => setEditStaffForm(f => ({ ...f, name: e.target.value }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Role</label>
-                  <select value={editStaffForm.role} onChange={e => setEditStaffForm(f => ({ ...f, role: e.target.value as Role }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
+            <div className="p-5 space-y-4">
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Name</label><input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} className={inputCls} /></div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Role</label>
+                  <select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value as Role }))} className={inputCls}>
                     {Object.values(Role).map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Status</label>
-                  <select value={editStaffForm.status} onChange={e => setEditStaffForm(f => ({ ...f, status: e.target.value as User['status'] }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
-                    <option>Online</option><option>In Consultation</option><option>Away</option><option>On Break</option><option>Emergency</option>
+                <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Status</label>
+                  <select value={editForm.status} onChange={e => setEditForm(f => ({ ...f, status: e.target.value as User['status'] }))} className={inputCls}>
+                    {['Online', 'In Consultation', 'Away', 'On Break', 'Emergency'].map(s => <option key={s}>{s}</option>)}
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Department</label>
-                <input value={editStaffForm.department} onChange={e => setEditStaffForm(f => ({ ...f, department: e.target.value }))} placeholder="e.g. Cardiology" className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Department</label><input value={editForm.department} onChange={e => setEditForm(f => ({ ...f, department: e.target.value }))} className={inputCls} /></div>
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Email</label><input value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} className={inputCls} /></div>
+              <div className="flex gap-3 pt-2">
+                <button onClick={() => setShowEditStaff(null)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleSaveEdit} className="flex-1 px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-all shadow-sm">Save Changes</button>
               </div>
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Email</label>
-                <input value={editStaffForm.email} onChange={e => setEditStaffForm(f => ({ ...f, email: e.target.value }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
-              </div>
-              <button onClick={handleSaveEdit} className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all shadow-xl">Save Changes</button>
             </div>
           </div>
         </div>

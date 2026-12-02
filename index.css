@@ -44,7 +44,63 @@ html {
   transform: translateY(-4px);
 }
 
-/* ─────────────────────────── DARK THEME ───────────────────────────
+/* ─────────────────────────────────────────────────────────────────
+   GLOBAL DESIGN TOKEN OVERRIDES
+   The design language is clean enterprise medical software:
+   - Standard border-radius (8px cards, 6px inputs)
+   - Muted gray surface hierarchy
+   - Blue-600 primary
+   - 14px body, 20-24px headings (no font-black 7xl)
+   The `.dark` overrides below use the html.dark class strategy.
+   ───────────────────────────────────────────────────────────────── */
+
+/* Page background consistency */
+body { background-color: #f9fafb; }
+.dark body { background-color: #030712; }
+
+/* Remove the extreme rounded corners the app previously used */
+/* Any remaining rounded-[4rem] or higher are overridden here */
+[class*="rounded-\[4rem\]"],
+[class*="rounded-\[5rem\]"],
+[class*="rounded-\[6rem\]"],
+[class*="rounded-\[7rem\]"] {
+  border-radius: 12px !important;
+}
+[class*="rounded-\[3rem\]"],
+[class*="rounded-\[3\.5rem\]"] {
+  border-radius: 10px !important;
+}
+[class*="rounded-\[2rem\]"],
+[class*="rounded-\[2\.5rem\]"] {
+  border-radius: 8px !important;
+}
+
+/* Soften the extreme font sizes on page headings to look designed */
+/* text-7xl, text-8xl, text-6xl inside pages → tone down */
+.space-y-10 h2.text-6xl,
+.space-y-10 h2.text-7xl,
+.space-y-10 h2.text-8xl,
+.space-y-12 h2.text-6xl,
+.space-y-12 h2.text-7xl,
+.space-y-12 h2.text-8xl,
+.space-y-10 h1.text-6xl,
+.space-y-10 h1.text-7xl,
+.space-y-10 h1.text-8xl {
+  font-size: 1.5rem !important;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+/* Tone down card paddings p-12, p-16, p-24 */
+[class~="p-12"] { padding: 1.25rem !important; }
+[class~="p-16"] { padding: 1.5rem !important; }
+[class~="p-24"] { padding: 2rem !important; }
+
+/* Keep modal inner paddings reasonable */
+.fixed [class~="p-16"] { padding: 1.75rem !important; }
+.fixed [class~="p-12"] { padding: 1.5rem !important; }
+
    App-wide dark mode. Activated by <html class="dark"> (ThemeContext).
    Strategy: override the neutral surface/text/border utility classes under
    .dark. These `.dark .<class>` rules (specificity 0,2,0) beat the bare
