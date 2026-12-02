@@ -1,5 +1,5 @@
 /**
- * Chikitsa Vedic HMIS — Firebase Integration
+ * Chikitsa — Firebase Integration
  *
  * Provides:
  *  - Firestore: real-time cloud persistence for all app data (synced on top of localStorage)
@@ -208,3 +208,5 @@ export function onFirebaseAuthChange(cb: (user: FBUser | null) => void): () => v
 }
 
 export { getFirebaseApp as default };
+
+

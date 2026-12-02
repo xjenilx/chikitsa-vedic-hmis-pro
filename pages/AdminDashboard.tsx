@@ -138,7 +138,7 @@ const AdminDashboard: React.FC = () => {
 
       {/* KPI strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <KpiCard label="Total Patients" value={patientsCount} sub="Registered in HMIS" icon={Users} color="bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400" />
+        <KpiCard label="Total Patients" value={patientsCount} sub="Registered in system" icon={Users} color="bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400" />
         <KpiCard label="Bed Occupancy" value={`${occupancyPct}%`} sub={`${occupiedBeds} / ${totalBeds} beds`} icon={Bed} color="bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400" />
         <KpiCard label="Revenue Settled" value={liveRevenue > 0 ? `₹${(liveRevenue / 1000).toFixed(0)}K` : '₹0'} sub="From paid invoices" icon={DollarSign} color="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400" />
         <KpiCard label="Active Staff" value={users.filter(u => u.status === 'Online').length} sub={`${users.length} total registered`} icon={Shield} color="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400" />

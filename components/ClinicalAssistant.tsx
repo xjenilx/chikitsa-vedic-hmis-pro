@@ -472,7 +472,7 @@ const ClinicalAssistant: React.FC<Props> = ({ currentUser, onNavigate }) => {
     try {
       const ctx = buildContext(currentUser.role);
       const ai = getAI();
-      const systemInstruction = `You are a professional hospital AI assistant for a ${currentUser.role} at Chikitsa Vedic HMIS Hospital. You have access to current hospital operational data. Be concise, clinically accurate, and professional. Never speculate beyond the data provided. If asked about specific patients, provide evidence-based guidance. For emergencies, always advise immediate action.\n\nCurrent hospital data:\n${ctx}`;
+      const systemInstruction = `You are a professional clinical AI assistant for a ${currentUser.role} at Chikitsa Hospital. You have access to current hospital operational data. Be concise, clinically accurate, and professional. Never speculate beyond the data provided. For emergencies, always advise immediate action.\n\nCurrent hospital data:\n${ctx}`;
       const res = await ai.models.generateContent({
         model: MODEL,
         contents: q,

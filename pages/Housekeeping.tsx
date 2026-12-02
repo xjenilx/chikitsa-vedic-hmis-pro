@@ -1,224 +1,191 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Brush, CheckCircle2, Clock, MapPin, AlertTriangle, Check, Plus, X } from 'lucide-react';
+import { Brush, CheckCircle2, Clock, AlertTriangle, Plus, X, Search, TrendingUp } from 'lucide-react';
 import { getHousekeepingTasks, updateHousekeepingTask, getBeds, updateBedStatus, addHousekeepingTask, generateId, getFeedbacks } from '../services/mockDatabase';
 import { useToast } from '../components/Toast';
 import { HousekeepingTask, Bed } from '../types';
+
+const TYPE_BADGE: Record<HousekeepingTask['type'], string> = {
+  Standard:  'bg-blue-100 text-blue-700 border-blue-200',
+  Emergency: 'bg-red-100 text-red-700 border-red-200',
+};
 
 const Housekeeping: React.FC = () => {
   const { toast } = useToast();
   const [tasks, setTasks] = useState<HousekeepingTask[]>([]);
   const [beds, setBeds] = useState<Bed[]>([]);
-  const [complaintCount, setComplaintCount] = useState(0);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [addForm, setAddForm] = useState({ bedId: '', type: 'Standard' as HousekeepingTask['type'] });
+  const [feedbackCount, setFeedbackCount] = useState(0);
+  const [showModal, setShowModal] = useState(false);
+  const [form, setForm] = useState({ bedId: '', type: 'Standard' as HousekeepingTask['type'] });
 
   const refresh = useCallback(() => {
     const allBeds = getBeds();
     setBeds(allBeds);
-    setComplaintCount(getFeedbacks().length);
-
-    // Auto-seed tasks for beds currently in Cleaning status that have no pending task
+    setFeedbackCount(getFeedbacks().length);
+    // Auto-seed tasks for beds in Cleaning status
     const existing = getHousekeepingTasks();
-    const cleaningBeds = allBeds.filter(b => b.status === 'Cleaning');
-    let created = false;
-    cleaningBeds.forEach(bed => {
-      const hasTask = existing.some(t => t.bedId === bed.id && t.status !== 'Completed');
-      if (!hasTask) {
-        addHousekeepingTask({
-          id: generateId(),
-          bedId: bed.id,
-          bedNumber: bed.number,
-          status: 'Pending',
-          timestamp: new Date().toISOString(),
-          type: 'Standard',
-        });
-        created = true;
+    allBeds.filter(b => b.status === 'Cleaning').forEach(bed => {
+      if (!existing.some(t => t.bedId === bed.id && t.status !== 'Completed')) {
+        addHousekeepingTask({ id: generateId(), bedId: bed.id, bedNumber: bed.number, status: 'Pending', timestamp: new Date().toISOString(), type: 'Standard' });
       }
     });
     setTasks(getHousekeepingTasks());
-    if (created) window.dispatchEvent(new CustomEvent('chikitsa-update'));
   }, []);
 
   useEffect(() => {
     refresh();
     window.addEventListener('storage', refresh);
     window.addEventListener('chikitsa-update', refresh);
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('chikitsa-update', refresh);
-    };
+    return () => { window.removeEventListener('storage', refresh); window.removeEventListener('chikitsa-update', refresh); };
   }, [refresh]);
 
   const handleComplete = (task: HousekeepingTask) => {
     updateHousekeepingTask(task.id, 'Completed');
     updateBedStatus(task.bedId, 'Available');
-    toast.success(`Bed ${task.bedNumber} cleared and set to Available.`, 'Sanitation complete');
+    toast.success(`Bed ${task.bedNumber} cleared and set to Available.`, 'Complete');
     refresh();
   };
 
-  const handleAddTask = () => {
-    if (!addForm.bedId) { toast.error('Select a bed.', 'Missing details'); return; }
-    const bed = beds.find(b => b.id === addForm.bedId);
+  const handleAdd = () => {
+    if (!form.bedId) { toast.error('Select a bed.', 'Missing'); return; }
+    const bed = beds.find(b => b.id === form.bedId);
     if (!bed) return;
-    addHousekeepingTask({ id: generateId(), bedId: bed.id, bedNumber: bed.number, status: 'Pending', timestamp: new Date().toISOString(), type: addForm.type });
-    toast.success(`Sanitation task created for Bed ${bed.number}.`, 'Task added');
-    setShowAddModal(false);
-    setAddForm({ bedId: '', type: 'Standard' });
+    addHousekeepingTask({ id: generateId(), bedId: bed.id, bedNumber: bed.number, status: 'Pending', timestamp: new Date().toISOString(), type: form.type });
+    toast.success(`Task created for Bed ${bed.number}.`, 'Task added');
+    setShowModal(false);
+    setForm({ bedId: '', type: 'Standard' });
     refresh();
   };
 
-  const activeTasks = tasks.filter(t => t.status !== 'Completed');
-  const completedToday = tasks.filter(t => t.status === 'Completed').length;
-  const totalTasks = tasks.length;
-  const completionRate = totalTasks > 0 ? Math.round((completedToday / totalTasks) * 100) : 100;
-  const avgTimeMinutes = activeTasks.length > 0
-    ? Math.round(activeTasks.reduce((sum, t) => {
-        const mins = (Date.now() - new Date(t.timestamp).getTime()) / 60000;
-        return sum + Math.min(mins, 60);
-      }, 0) / activeTasks.length)
-    : 0;
+  const active  = tasks.filter(t => t.status !== 'Completed');
+  const done    = tasks.filter(t => t.status === 'Completed');
+  const pct     = tasks.length ? Math.round((done.length / tasks.length) * 100) : 100;
 
-  const gradeFromRate = (r: number) => r >= 90 ? 'A+' : r >= 75 ? 'A' : r >= 60 ? 'B' : 'C';
+  const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all';
 
   return (
-    <div className="space-y-12 animate-fade-in pb-24">
-      <div className="flex flex-col sm:flex-row justify-between items-end gap-6">
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-6xl font-black text-slate-900 tracking-tighter uppercase leading-none">Sanitation Ops</h2>
-          <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em] mt-4">Facility Hygiene • Real-time Turnovers</p>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Housekeeping</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Sanitation tasks and bed turnover management</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="bg-white p-2 rounded-[2rem] shadow-sm border border-slate-100 flex gap-6 px-6">
-            <div className="text-center"><p className="text-2xl font-black text-slate-900">{beds.filter(b => b.status === 'Cleaning').length}</p><p className="text-[10px] uppercase font-black text-slate-400">In Turnover</p></div>
-            <div className="w-px bg-slate-100" />
-            <div className="text-center"><p className="text-2xl font-black text-slate-900">{activeTasks.length}</p><p className="text-[10px] uppercase font-black text-slate-400">Active Tasks</p></div>
+        <button onClick={() => setShowModal(true)} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+          <Plus className="h-4 w-4" /> New Task
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center"><Clock className="h-4 w-4 text-amber-600" /></div>
+          <div><p className="text-xs text-gray-500">In Turnover</p><p className="text-xl font-bold text-gray-900 dark:text-white">{beds.filter(b => b.status === 'Cleaning').length}</p></div>
+        </div>
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${active.length > 0 ? 'bg-red-50 dark:bg-red-900/20' : 'bg-gray-50 dark:bg-gray-800'}`}><AlertTriangle className={`h-4 w-4 ${active.length > 0 ? 'text-red-600' : 'text-gray-400'}`} /></div>
+          <div><p className="text-xs text-gray-500">Active Tasks</p><p className={`text-xl font-bold ${active.length > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{active.length}</p></div>
+        </div>
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center"><CheckCircle2 className="h-4 w-4 text-emerald-600" /></div>
+          <div><p className="text-xs text-gray-500">Completed</p><p className="text-xl font-bold text-gray-900 dark:text-white">{done.length}</p></div>
+        </div>
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center"><TrendingUp className="h-4 w-4 text-blue-600" /></div>
+          <div>
+            <p className="text-xs text-gray-500">Completion</p>
+            <p className="text-xl font-bold text-gray-900 dark:text-white">{pct}%</p>
           </div>
-          <button onClick={() => setShowAddModal(true)} className="bg-slate-900 text-white p-4 rounded-[1.5rem] hover:bg-blue-600 transition-all shadow-xl">
-            <Plus className="h-5 w-5" />
-          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-        <div className="bg-white rounded-[4rem] p-12 shadow-sm border border-slate-100">
-          <h3 className="text-3xl font-black text-slate-800 mb-10 uppercase tracking-widest">Active Sanitation Log</h3>
-          <div className="space-y-6">
-            {activeTasks.length === 0 ? (
-              <div className="text-center py-16">
-                <CheckCircle2 className="h-16 w-16 text-emerald-200 mx-auto mb-4" />
-                <p className="text-slate-300 uppercase font-black tracking-widest text-xs">All Zones Secured</p>
-              </div>
-            ) : activeTasks.map(task => {
+      {/* Active tasks */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Active Sanitation Tasks</h3>
+        </div>
+        {active.length === 0 ? (
+          <div className="py-12 text-center">
+            <CheckCircle2 className="h-10 w-10 text-emerald-200 dark:text-emerald-800 mx-auto mb-3" />
+            <p className="text-sm font-medium text-gray-500 dark:text-gray-400">All zones are clear</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-100 dark:divide-gray-800">
+            {active.map(task => {
               const bed = beds.find(b => b.id === task.bedId);
-              const ageMinutes = Math.round((Date.now() - new Date(task.timestamp).getTime()) / 60000);
+              const ageMin = Math.round((Date.now() - new Date(task.timestamp).getTime()) / 60000);
               return (
-                <div key={task.id} className={`p-8 bg-slate-50 rounded-[3rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:shadow-2xl transition-all ${task.type === 'Emergency' ? 'border-rose-200' : ''}`}>
-                  <div className="flex items-center gap-6">
-                    <div className={`p-5 rounded-2xl ${task.type === 'Emergency' ? 'bg-rose-100 text-rose-600' : 'bg-blue-100 text-blue-600'}`}>
-                      <Brush className="h-8 w-8" />
+                <div key={task.id} className={`flex items-center justify-between px-5 py-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${task.type === 'Emergency' ? 'border-l-4 border-red-500' : ''}`}>
+                  <div className="flex items-center gap-4">
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${task.type === 'Emergency' ? 'bg-red-50 dark:bg-red-900/20' : 'bg-blue-50 dark:bg-blue-900/20'}`}>
+                      <Brush className={`h-4 w-4 ${task.type === 'Emergency' ? 'text-red-600' : 'text-blue-600'}`} />
                     </div>
                     <div>
-                      <div className="flex items-center gap-3 mb-1">
-                        <p className="text-sm font-black text-slate-900">Bed #{task.bedNumber}</p>
-                        {bed && <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{bed.department}</span>}
-                      </div>
                       <div className="flex items-center gap-2">
-                        <span className={`px-3 py-1 rounded-xl text-[9px] font-black uppercase ${task.type === 'Emergency' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{task.type}</span>
-                        <span className="text-[9px] text-slate-400 font-bold flex items-center gap-1"><Clock className="h-3 w-3" />{ageMinutes}m ago</span>
+                        <span className="text-sm font-semibold text-gray-900 dark:text-white">Bed {task.bedNumber}</span>
+                        {bed && <span className="text-xs text-gray-400">{bed.department}</span>}
+                        <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${TYPE_BADGE[task.type]}`}>{task.type}</span>
                       </div>
+                      <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-1"><Clock className="h-3 w-3" /> {ageMin}m ago</p>
                     </div>
                   </div>
-                  <button onClick={() => handleComplete(task)} className="bg-emerald-600 text-white p-5 rounded-[2rem] shadow-xl hover:bg-emerald-700 transition-all active:scale-95">
-                    <Check className="h-6 w-6" />
+                  <button onClick={() => handleComplete(task)} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+                    <CheckCircle2 className="h-4 w-4" /> Complete
                   </button>
                 </div>
               );
             })}
           </div>
-        </div>
-
-        <div className="space-y-8">
-          <div className="bg-slate-900 rounded-[4rem] p-12 text-white relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-10 opacity-5 pointer-events-none"><MapPin className="h-80 w-80 rotate-12" /></div>
-            <h3 className="text-4xl font-black mb-8 uppercase tracking-tighter">Turnover Analytics</h3>
-            <p className="text-slate-400 font-medium leading-relaxed mb-10">
-              {avgTimeMinutes > 0 ? `Average active duration: ${avgTimeMinutes} min.` : 'All zones are currently clear.'} Completion rate is live from task data.
-            </p>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="p-6 bg-white/5 rounded-[2rem] border border-white/10 text-center">
-                <p className={`font-black text-[10px] uppercase mb-2 ${completionRate >= 75 ? 'text-emerald-400' : 'text-amber-400'}`}>Grade</p>
-                <p className="text-4xl font-black">{gradeFromRate(completionRate)}</p>
-              </div>
-              <div className="p-6 bg-white/5 rounded-[2rem] border border-white/10 text-center">
-                <p className="text-blue-400 font-black text-[10px] uppercase mb-2">Done Today</p>
-                <p className="text-4xl font-black">{completedToday}</p>
-              </div>
-              <div className="p-6 bg-white/5 rounded-[2rem] border border-white/10 text-center">
-                <p className="text-amber-400 font-black text-[10px] uppercase mb-2">Feedbacks</p>
-                <p className="text-4xl font-black">{complaintCount}</p>
-              </div>
-            </div>
-            <div className="mt-8">
-              <div className="flex justify-between text-[10px] font-black uppercase text-slate-400 mb-2">
-                <span>Completion Rate</span><span>{completionRate}%</span>
-              </div>
-              <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-                <div className={`h-full transition-all duration-1000 ${completionRate >= 75 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${completionRate}%` }} />
-              </div>
-            </div>
-          </div>
-
-          {/* Completed tasks log */}
-          {tasks.filter(t => t.status === 'Completed').length > 0 && (
-            <div className="bg-white rounded-[3rem] p-10 shadow-sm border border-slate-100">
-              <h3 className="text-xl font-black text-slate-800 mb-6 uppercase tracking-widest flex items-center gap-3">
-                <CheckCircle2 className="h-6 w-6 text-emerald-500" /> Completed Today
-              </h3>
-              <div className="space-y-3">
-                {tasks.filter(t => t.status === 'Completed').slice(-5).reverse().map(t => (
-                  <div key={t.id} className="flex items-center justify-between p-4 bg-emerald-50 rounded-2xl border border-emerald-100">
-                    <div className="flex items-center gap-3">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                      <span className="font-black text-sm text-slate-700">Bed #{t.bedNumber}</span>
-                      <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase ${t.type === 'Emergency' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.type}</span>
-                    </div>
-                    <span className="text-[9px] text-emerald-600 font-black uppercase">Cleared</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* Add Task Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><Brush className="h-6 w-6" /></div>
-                <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">New Sanitation Task</h3>
+      {/* Completed today */}
+      {done.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Completed ({done.length})</h3>
+          </div>
+          <div className="divide-y divide-gray-100 dark:divide-gray-800">
+            {done.slice(-6).reverse().map(t => (
+              <div key={t.id} className="flex items-center justify-between px-5 py-3">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500 flex-shrink-0" />
+                  <span className="text-sm text-gray-700 dark:text-gray-300">Bed {t.bedNumber}</span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded border ${TYPE_BADGE[t.type]}`}>{t.type}</span>
+                </div>
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">Cleared</span>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-400" /></button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Add Task Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowModal(false)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-sm rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">New Sanitation Task</h3>
+              <button onClick={() => setShowModal(false)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
             </div>
-            <div className="p-10 space-y-6">
+            <div className="p-5 space-y-4">
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Select Bed</label>
-                <select value={addForm.bedId} onChange={e => setAddForm(f => ({ ...f, bedId: e.target.value }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
+                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Select Bed</label>
+                <select value={form.bedId} onChange={e => setForm(f => ({ ...f, bedId: e.target.value }))} className={inputCls}>
                   <option value="">Choose a bed…</option>
                   {beds.map(b => <option key={b.id} value={b.id}>Bed {b.number} — {b.department} ({b.status})</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Task Type</label>
+                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Task Type</label>
                 <div className="grid grid-cols-2 gap-3">
                   {(['Standard', 'Emergency'] as const).map(t => (
-                    <button key={t} onClick={() => setAddForm(f => ({ ...f, type: t }))} className={`py-4 rounded-2xl font-black uppercase text-xs tracking-widest transition-all border-2 ${addForm.type === t ? 'bg-slate-900 text-white border-slate-900 shadow-xl' : 'bg-slate-50 text-slate-500 border-slate-100 hover:border-slate-300'}`}>{t}</button>
+                    <button key={t} type="button" onClick={() => setForm(f => ({ ...f, type: t }))} className={`py-2.5 rounded-md text-sm font-semibold border-2 transition-all ${form.type === t ? (t === 'Emergency' ? 'bg-red-600 text-white border-red-600' : 'bg-blue-600 text-white border-blue-600') : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300'}`}>{t}</button>
                   ))}
                 </div>
               </div>
-              <button onClick={handleAddTask} className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all shadow-xl">Create Task</button>
+              <div className="flex gap-3 pt-1">
+                <button onClick={() => setShowModal(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleAdd} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">Create Task</button>
+              </div>
             </div>
           </div>
         </div>

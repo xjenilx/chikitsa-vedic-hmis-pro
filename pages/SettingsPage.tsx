@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Save, Bell, Lock, User, Shield, Mail, Upload, Camera, Moon, Sun, Globe, History, CheckCircle2 } from 'lucide-react';
+import {
+  Save, Lock, User, Shield, Mail, Camera, Moon, Sun, Globe,
+  History, CheckCircle2, Bell, Key, Palette, LogOut
+} from 'lucide-react';
 import { User as UserType } from '../types';
 import { updateUser } from '../services/mockDatabase';
 import { useTheme } from '../contexts/ThemeContext';
@@ -10,293 +13,332 @@ interface Props {
   onUpdateUser: (data: Partial<UserType>) => void;
 }
 
-const AUDIT_KEY = 'chikitsa_pro_audit_log';
-
-interface AuditEntry { event: string; time: string; ip: string; status: string; }
+const AUDIT_KEY = 'chikitsa_audit_log';
+interface AuditEntry { event: string; time: string; status: 'Success' | 'Warning'; }
 
 const loadAudit = (): AuditEntry[] => {
   try { return JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]'); } catch { return []; }
 };
-
-const appendAudit = (event: string) => {
+const appendAudit = (event: string, status: AuditEntry['status'] = 'Success') => {
   const entry: AuditEntry = {
     event,
     time: new Date().toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }),
-    ip: '192.168.1.x',
-    status: 'Success',
+    status,
   };
-  const updated = [entry, ...loadAudit()].slice(0, 20); // keep last 20
-  localStorage.setItem(AUDIT_KEY, JSON.stringify(updated));
+  localStorage.setItem(AUDIT_KEY, JSON.stringify([entry, ...loadAudit()].slice(0, 30)));
 };
 
+const SECTIONS = [
+  { id: 'profile',     label: 'Profile',      icon: User },
+  { id: 'appearance',  label: 'Appearance',   icon: Palette },
+  { id: 'security',    label: 'Security',     icon: Shield },
+  { id: 'activity',    label: 'Activity Log', icon: History },
+];
+
+const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all placeholder:text-gray-400';
+
 const SettingsPage: React.FC<Props> = ({ user, onUpdateUser }) => {
-  const [activeSection, setActiveSection] = useState('profile');
-  const [formData, setFormData] = useState({
-    name: user.name,
-    email: user.email,
-    theme: user.preferences?.theme || 'light',
-    language: user.preferences?.language || 'en',
-    twoFactor: user.preferences?.twoFactorEnabled || false,
-  });
+  const [section, setSection] = useState('profile');
+  const [formData, setFormData] = useState({ name: user.name, email: user.email });
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [twoFactor, setTwoFactor] = useState(user.preferences?.twoFactorEnabled || false);
+  const [language, setLanguage] = useState<'en'|'hi'|'es'>(user.preferences?.language || 'en');
   const [auditLog, setAuditLog] = useState<AuditEntry[]>(loadAudit);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
 
-  // Seed a login entry if audit is empty (first open)
   useEffect(() => {
     if (loadAudit().length === 0) {
-      appendAudit('Login Session Started');
+      appendAudit('Login session started');
       setAuditLog(loadAudit());
     }
   }, []);
 
   useEffect(() => {
-    setFormData(prev => ({
-      ...prev,
-      name: user.name,
-      email: user.email,
-      theme,
-      language: user.preferences?.language || 'en',
-      twoFactor: user.preferences?.twoFactorEnabled || false,
-    }));
-  }, [user, theme]);
+    setFormData({ name: user.name, email: user.email });
+    setTwoFactor(user.preferences?.twoFactorEnabled || false);
+    setLanguage(user.preferences?.language || 'en');
+  }, [user]);
 
   const refreshAudit = () => setAuditLog(loadAudit());
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    const avatarToSave = avatarPreview || user.avatar;
-    const updated = updateUser({
-      id: user.id,
-      name: formData.name,
-      email: formData.email,
-      avatar: avatarToSave,
-      preferences: {
-        theme: formData.theme as any,
-        language: formData.language as any,
-        twoFactorEnabled: formData.twoFactor,
-      },
-    });
+    if (!formData.name.trim()) { toast.error('Name is required.', 'Validation'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) { toast.error('Enter a valid email.', 'Validation'); return; }
+    const avatar = avatarPreview || user.avatar;
+    const updated = updateUser({ id: user.id, name: formData.name.trim(), email: formData.email.trim(), avatar });
     if (updated) {
-      onUpdateUser({ name: formData.name, email: formData.email, avatar: avatarToSave, preferences: updated.preferences });
-      setTheme(formData.theme as 'light' | 'dark');
-      appendAudit('Profile & Preferences Updated');
+      onUpdateUser({ name: formData.name.trim(), email: formData.email.trim(), avatar });
+      appendAudit('Profile updated');
       refreshAudit();
-      toast.success('Preferences saved and synced to your profile.', 'Settings updated');
+      setAvatarPreview(null);
+      toast.success('Profile saved successfully.', 'Saved');
+    }
+  };
+
+  const handleSaveAppearance = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = updateUser({ id: user.id, preferences: { theme, language, twoFactorEnabled: twoFactor } });
+    if (updated) {
+      onUpdateUser({ preferences: updated.preferences });
+      appendAudit(`Appearance updated — ${theme} theme, ${language}`);
+      refreshAudit();
+      toast.success('Appearance settings saved.', 'Saved');
+    }
+  };
+
+  const handleSaveSecurity = () => {
+    const updated = updateUser({ id: user.id, preferences: { theme, language, twoFactorEnabled: twoFactor } });
+    if (updated) {
+      onUpdateUser({ preferences: updated.preferences });
+      appendAudit(`Security updated — 2FA ${twoFactor ? 'enabled' : 'disabled'}`);
+      refreshAudit();
+      toast.success('Security settings saved.', 'Saved');
     }
   };
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) { toast.error('Select an image file.', 'Invalid file'); return; }
-    if (file.size > 2 * 1024 * 1024) { toast.error('Image must be under 2 MB.', 'File too large'); return; }
+    if (!file.type.startsWith('image/')) { toast.error('Select an image file.', 'Invalid'); return; }
+    if (file.size > 2 * 1024 * 1024) { toast.error('File must be under 2 MB.', 'Too large'); return; }
     const reader = new FileReader();
     reader.onload = ev => {
-      const result = ev.target?.result as string;
-      setAvatarPreview(result);
-      toast.success('Avatar previewed — click Save Profile to apply it.', 'Photo selected');
+      setAvatarPreview(ev.target?.result as string);
+      toast.success('Photo selected — click Save to apply.', 'Preview ready');
     };
     reader.readAsDataURL(file);
   };
 
-  const handleSecuritySave = () => {
-    const updated = updateUser({
-      id: user.id,
-      preferences: { theme: theme as any, language: formData.language as any, twoFactorEnabled: formData.twoFactor },
-    });
-    if (updated) {
-      onUpdateUser({ preferences: updated.preferences });
-      appendAudit(`Security Rules Updated — 2FA ${formData.twoFactor ? 'enabled' : 'disabled'}`);
-      refreshAudit();
-      toast.success('Security settings saved.', 'Security updated');
-    }
-  };
+  const displayAvatar = avatarPreview || user.avatar ||
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=1d4ed8&color=fff&bold=true`;
 
-  const handleRevoke = () => {
-    appendAudit('Session Revoke Attempted');
-    refreshAudit();
-    toast.info('This is the current session — revocation requires a backend auth layer.', 'Demo mode');
+  const ROLE_COLOR: Record<string, string> = {
+    Admin: 'bg-blue-100 text-blue-700', Doctor: 'bg-emerald-100 text-emerald-700',
+    Nurse: 'bg-teal-100 text-teal-700', Pharmacist: 'bg-amber-100 text-amber-700',
+    Patient: 'bg-rose-100 text-rose-700', Receptionist: 'bg-violet-100 text-violet-700',
   };
-
-  const displayAvatar = avatarPreview || user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}`;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8 animate-fade-in pb-20">
+    <div className="max-w-4xl mx-auto space-y-5">
       <div>
-        <h2 className="text-3xl font-extrabold text-slate-800 flex items-center gap-3">
-          <div className="bg-blue-600 p-2 rounded-xl text-white shadow-lg shadow-blue-600/20"><Shield className="h-6 w-6" /></div>
-          Account & System Center
-        </h2>
-        <p className="text-slate-500 mt-1">Configure your clinical and portal experience.</p>
+        <h1 className="text-xl font-bold text-gray-900 dark:text-white">Account Settings</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Manage your profile, preferences, and security.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-        {/* Sidebar Nav */}
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden h-fit flex flex-col md:col-span-1">
-          {[
-            { id: 'profile', label: 'Profile Info', icon: User },
-            { id: 'preferences', label: 'Portal Prefs', icon: Globe },
-            { id: 'security', label: 'Security / 2FA', icon: Lock },
-            { id: 'audit', label: 'Audit Log', icon: History },
-          ].map(s => (
-            <button
-              key={s.id}
-              onClick={() => setActiveSection(s.id)}
-              className={`w-full text-left px-5 py-4 text-sm font-bold flex items-center gap-3 transition-all ${activeSection === s.id ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-600 hover:bg-slate-50'}`}
-            >
-              <s.icon className="h-4 w-4" /> {s.label}
-            </button>
-          ))}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
+        {/* Sidebar */}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden h-fit">
+          {/* User pill */}
+          <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-center gap-3">
+            <img src={displayAvatar} alt={user.name} className="w-10 h-10 rounded-full object-cover ring-2 ring-gray-100 dark:ring-gray-700 flex-shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-gray-900 dark:text-white truncate leading-tight">{user.name}</p>
+              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${ROLE_COLOR[user.role] || 'bg-gray-100 text-gray-600'}`}>{user.role}</span>
+            </div>
+          </div>
+          <nav className="p-2">
+            {SECTIONS.map(s => {
+              const Icon = s.icon;
+              return (
+                <button key={s.id} onClick={() => setSection(s.id)} className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-md text-sm transition-all ${section === s.id ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 font-semibold' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+                  <Icon className={`h-4 w-4 flex-shrink-0 ${section === s.id ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400'}`} />
+                  {s.label}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Content Area */}
-        <div className="md:col-span-3 space-y-6">
-          <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-8 min-h-[500px]">
+        {/* Content */}
+        <div className="md:col-span-3">
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
 
-            {activeSection === 'profile' && (
-              <form onSubmit={handleSave} className="space-y-8 animate-fade-in">
-                <div className="flex items-center gap-8 p-6 bg-slate-50 rounded-3xl border border-slate-100">
-                  <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-                    <img src={displayAvatar} alt="Profile" className="h-24 w-24 rounded-full object-cover border-4 border-white shadow-xl" />
-                    <div className="absolute inset-0 bg-black/40 rounded-full flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-white gap-1">
-                      <Camera className="h-6 w-6" />
-                      <span className="text-[9px] font-black uppercase">Change</span>
-                    </div>
-                    {avatarPreview && (
-                      <div className="absolute -bottom-1 -right-1 h-6 w-6 bg-blue-600 rounded-full border-2 border-white flex items-center justify-center">
-                        <CheckCircle2 className="h-3 w-3 text-white" />
+            {/* ── PROFILE ── */}
+            {section === 'profile' && (
+              <form onSubmit={handleSaveProfile}>
+                <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-800">
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">Profile Information</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Update your name, email, and profile photo.</p>
+                </div>
+                <div className="p-6 space-y-6">
+                  {/* Avatar upload */}
+                  <div className="flex items-center gap-5">
+                    <div className="relative group cursor-pointer flex-shrink-0" onClick={() => fileInputRef.current?.click()}>
+                      <img src={displayAvatar} alt={user.name} className="w-20 h-20 rounded-full object-cover ring-4 ring-white dark:ring-gray-800 shadow-lg" />
+                      <div className="absolute inset-0 bg-black/40 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Camera className="h-6 w-6 text-white" />
                       </div>
-                    )}
-                  </div>
-                  <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
-                  <div>
-                    <h3 className="font-extrabold text-slate-800 text-xl">{formData.name || user.name}</h3>
-                    <p className="text-blue-600 font-bold text-xs uppercase tracking-widest bg-blue-50 px-2 py-0.5 rounded-md inline-block mt-1">{user.role}</p>
-                    <p className="text-slate-500 text-sm mt-2">{formData.email || user.email}</p>
-                    <p className="text-[10px] text-slate-400 mt-1">Click avatar to upload a new photo (max 2 MB)</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Full Display Name</label>
-                    <div className="relative">
-                      <User className="absolute left-4 top-3.5 h-4 w-4 text-slate-300" />
-                      <input type="text" className="w-full pl-11 pr-4 py-3.5 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
+                      {avatarPreview && <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-blue-600 rounded-full border-2 border-white dark:border-gray-900 flex items-center justify-center"><CheckCircle2 className="h-3 w-3 text-white" /></div>}
+                    </div>
+                    <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
+                    <div>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">Profile Photo</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">JPG, PNG or WebP · Max 2 MB</p>
+                      <button type="button" onClick={() => fileInputRef.current?.click()} className="mt-2 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors">Change photo</button>
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Primary Email</label>
-                    <div className="relative">
-                      <Mail className="absolute left-4 top-3.5 h-4 w-4 text-slate-300" />
-                      <input type="email" className="w-full pl-11 pr-4 py-3.5 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Full Name</label>
+                      <input value={formData.name} onChange={e => setFormData(f => ({ ...f, name: e.target.value }))} className={inputCls} placeholder="Your name" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Email Address</label>
+                      <input type="email" value={formData.email} onChange={e => setFormData(f => ({ ...f, email: e.target.value }))} className={inputCls} placeholder="you@chikitsa.com" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Role</label>
+                      <input value={user.role} disabled className={`${inputCls} opacity-60 cursor-not-allowed`} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Department</label>
+                      <input value={user.department || '—'} disabled className={`${inputCls} opacity-60 cursor-not-allowed`} />
                     </div>
                   </div>
                 </div>
-
-                <button type="submit" className="bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-bold shadow-xl shadow-slate-900/10 hover:bg-blue-600 transition-all flex items-center gap-2">
-                  <Save className="h-5 w-5" /> Save Profile
-                </button>
+                <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex justify-end">
+                  <button type="submit" className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+                    <Save className="h-4 w-4" /> Save Profile
+                  </button>
+                </div>
               </form>
             )}
 
-            {activeSection === 'preferences' && (
-              <form onSubmit={handleSave} className="space-y-8 animate-fade-in">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-4">
-                    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><Sun className="h-5 w-5 text-orange-500" /> Interface Theme</h3>
-                    <div className="flex gap-4">
-                      <div onClick={() => { setFormData({ ...formData, theme: 'light' }); setTheme('light'); }} className={`flex-1 p-4 rounded-2xl border-2 cursor-pointer transition-all ${formData.theme === 'light' ? 'border-blue-600 bg-blue-50' : 'border-slate-100 hover:bg-slate-50'}`}>
-                        <Sun className="h-6 w-6 text-slate-600 mb-2" />
-                        <p className="font-bold text-sm">Light Mode</p>
-                      </div>
-                      <div onClick={() => { setFormData({ ...formData, theme: 'dark' }); setTheme('dark'); }} className={`flex-1 p-4 rounded-2xl border-2 cursor-pointer transition-all ${formData.theme === 'dark' ? 'border-blue-600 bg-blue-50' : 'border-slate-100 hover:bg-slate-50'}`}>
-                        <Moon className="h-6 w-6 text-slate-600 mb-2" />
-                        <p className="font-bold text-sm">Dark Mode</p>
-                      </div>
+            {/* ── APPEARANCE ── */}
+            {section === 'appearance' && (
+              <form onSubmit={handleSaveAppearance}>
+                <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-800">
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">Appearance</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Choose your colour theme and interface language.</p>
+                </div>
+                <div className="p-6 space-y-6">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Interface Theme</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button type="button" onClick={() => setTheme('light')} className={`flex items-center gap-3 p-4 border-2 rounded-lg text-left transition-all ${theme === 'light' ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'}`}>
+                        <div className="w-10 h-10 rounded-lg bg-white border border-gray-200 flex items-center justify-center shadow-sm flex-shrink-0"><Sun className="h-5 w-5 text-amber-500" /></div>
+                        <div><p className="text-sm font-semibold text-gray-900 dark:text-white">Light</p><p className="text-xs text-gray-500 dark:text-gray-400">Clean white interface</p></div>
+                        {theme === 'light' && <CheckCircle2 className="h-4 w-4 text-blue-600 ml-auto" />}
+                      </button>
+                      <button type="button" onClick={() => setTheme('dark')} className={`flex items-center gap-3 p-4 border-2 rounded-lg text-left transition-all ${theme === 'dark' ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'}`}>
+                        <div className="w-10 h-10 rounded-lg bg-gray-900 border border-gray-700 flex items-center justify-center shadow-sm flex-shrink-0"><Moon className="h-5 w-5 text-blue-400" /></div>
+                        <div><p className="text-sm font-semibold text-gray-900 dark:text-white">Dark</p><p className="text-xs text-gray-500 dark:text-gray-400">Easy on the eyes</p></div>
+                        {theme === 'dark' && <CheckCircle2 className="h-4 w-4 text-blue-600 ml-auto" />}
+                      </button>
                     </div>
                   </div>
-                  <div className="space-y-4">
-                    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><Globe className="h-5 w-5 text-blue-500" /> Portal Language</h3>
-                    <select className="w-full bg-slate-50 border-none p-4 rounded-2xl font-bold outline-none focus:ring-2 focus:ring-blue-500" value={formData.language} onChange={e => setFormData({ ...formData, language: e.target.value as 'en' | 'hi' | 'es' })}>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2"><Globe className="h-4 w-4 text-gray-400" /> Interface Language</label>
+                    <select value={language} onChange={e => setLanguage(e.target.value as 'en'|'hi'|'es')} className={`${inputCls} max-w-xs`}>
                       <option value="en">English (US)</option>
-                      <option value="hi">Hindi (हिन्दी)</option>
-                      <option value="es">Spanish (Español)</option>
+                      <option value="hi">हिन्दी (Hindi)</option>
+                      <option value="es">Español (Spanish)</option>
                     </select>
                   </div>
                 </div>
-                <button type="submit" className="bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-bold shadow-xl hover:bg-blue-600 transition-all flex items-center gap-2">
-                  <Save className="h-5 w-5" /> Sync Preferences
-                </button>
+                <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex justify-end">
+                  <button type="submit" className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+                    <Save className="h-4 w-4" /> Save Appearance
+                  </button>
+                </div>
               </form>
             )}
 
-            {activeSection === 'security' && (
-              <div className="space-y-8 animate-fade-in">
-                <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="bg-blue-100 p-3 rounded-2xl text-blue-600"><Shield className="h-6 w-6" /></div>
-                    <div>
-                      <h4 className="font-bold text-slate-800">Two-Factor Authentication (2FA)</h4>
-                      <p className="text-xs text-slate-500 mt-1">Protect your clinical data with an extra login step.</p>
-                    </div>
-                  </div>
-                  <button onClick={() => setFormData(f => ({ ...f, twoFactor: !f.twoFactor }))} className={`w-14 h-8 rounded-full transition-all flex items-center px-1 ${formData.twoFactor ? 'bg-blue-600' : 'bg-slate-300'}`}>
-                    <div className={`h-6 w-6 bg-white rounded-full shadow-md transform transition-transform ${formData.twoFactor ? 'translate-x-6' : 'translate-x-0'}`} />
-                  </button>
+            {/* ── SECURITY ── */}
+            {section === 'security' && (
+              <div>
+                <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-800">
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">Security</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Manage two-factor authentication and active sessions.</p>
                 </div>
-                {formData.twoFactor && (
-                  <div className="p-5 bg-blue-50 rounded-2xl border border-blue-100 text-sm text-blue-800 font-medium">
-                    2FA is <strong>enabled</strong>. Your next login will require a verification code. This setting is saved with your profile.
-                  </div>
-                )}
-                <div className="space-y-4 pt-6 border-t border-slate-100">
-                  <h3 className="font-bold text-slate-800 text-lg">Active Sessions</h3>
-                  <div className="p-4 bg-white border border-slate-100 rounded-2xl flex items-center justify-between">
+                <div className="p-6 space-y-5">
+                  {/* 2FA toggle */}
+                  <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
                     <div className="flex items-center gap-3">
-                      <div className="bg-emerald-100 p-2 rounded-lg text-emerald-600"><CheckCircle2 className="h-4 w-4" /></div>
+                      <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center"><Key className="h-4 w-4 text-blue-600 dark:text-blue-400" /></div>
                       <div>
-                        <p className="text-sm font-bold">Current Browser Session</p>
-                        <p className="text-[10px] text-slate-400">Active Now • {user.email}</p>
+                        <p className="text-sm font-semibold text-gray-900 dark:text-white">Two-Factor Authentication</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Add an extra layer of security to your account</p>
                       </div>
                     </div>
-                    <button onClick={handleRevoke} className="text-[10px] font-bold text-red-500 hover:underline uppercase">Revoke</button>
+                    <button onClick={() => setTwoFactor(v => !v)} className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${twoFactor ? 'bg-blue-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                      <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${twoFactor ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </button>
+                  </div>
+
+                  {twoFactor && (
+                    <div className="flex items-start gap-3 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+                      <CheckCircle2 className="h-5 w-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
+                      <p className="text-sm text-blue-800 dark:text-blue-300">2FA is <strong>enabled</strong>. Your account is protected with an additional verification step on login.</p>
+                    </div>
+                  )}
+
+                  {/* Sessions */}
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Active Sessions</p>
+                    <div className="border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-100 dark:divide-gray-800">
+                      <div className="flex items-center justify-between p-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center"><CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /></div>
+                          <div>
+                            <p className="text-sm font-semibold text-gray-900 dark:text-white">Current Session</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{user.email} · Active now</p>
+                          </div>
+                        </div>
+                        <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-0.5 rounded">Active</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <button onClick={handleSecuritySave} className="bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-bold shadow-xl hover:bg-blue-600 transition-all">Update Security Rules</button>
+                <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 flex justify-end">
+                  <button onClick={handleSaveSecurity} className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+                    <Lock className="h-4 w-4" /> Save Security Settings
+                  </button>
+                </div>
               </div>
             )}
 
-            {activeSection === 'audit' && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-slate-800 flex items-center gap-2"><History className="h-6 w-6 text-slate-400" /> Account Activity Log</h3>
-                  <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">{auditLog.length} events</span>
-                </div>
-                {auditLog.length === 0 ? (
-                  <div className="py-16 text-center text-slate-300 font-black uppercase text-xs tracking-widest">No activity recorded yet</div>
-                ) : (
-                  <div className="space-y-3">
-                    {auditLog.map((log, i) => (
-                      <div key={i} className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                        <div className="flex items-center gap-4">
-                          <div className="h-10 w-10 bg-white rounded-xl flex items-center justify-center text-slate-400 shadow-sm font-bold text-xs">{i + 1}</div>
-                          <div>
-                            <p className="text-sm font-bold text-slate-800">{log.event}</p>
-                            <p className="text-[10px] text-slate-400">{log.time}</p>
-                          </div>
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-1 rounded-md uppercase ${log.status === 'Success' ? 'text-emerald-600 bg-emerald-50' : 'text-amber-600 bg-amber-50'}`}>{log.status}</span>
-                      </div>
-                    ))}
+            {/* ── ACTIVITY LOG ── */}
+            {section === 'activity' && (
+              <div>
+                <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-semibold text-gray-900 dark:text-white">Activity Log</h2>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Recent account actions. Kept for 30 days.</p>
                   </div>
-                )}
-                <p className="text-xs text-slate-400 italic text-center">Audit logs are kept for 90 days per HIPAA compliance guidelines.</p>
+                  <span className="text-xs text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded font-medium">{auditLog.length} events</span>
+                </div>
+                <div className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {auditLog.length === 0 ? (
+                    <div className="py-16 text-center">
+                      <History className="h-10 w-10 text-gray-200 dark:text-gray-700 mx-auto mb-3" />
+                      <p className="text-sm text-gray-400">No activity recorded yet</p>
+                    </div>
+                  ) : auditLog.map((log, i) => (
+                    <div key={i} className="flex items-center justify-between px-6 py-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${log.status === 'Success' ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-amber-100 dark:bg-amber-900/30'}`}>
+                          {log.status === 'Success' ? <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-gray-900 dark:text-white">{log.event}</p>
+                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{log.time}</p>
+                        </div>
+                      </div>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded ${log.status === 'Success' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400' : 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400'}`}>{log.status}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
+                  <p className="text-xs text-gray-400 text-center">Activity logs are retained for 30 days for compliance purposes.</p>
+                </div>
               </div>
             )}
+
           </div>
         </div>
       </div>

@@ -233,8 +233,8 @@ const SignIn: React.FC<Props> = ({ onLogin }) => {
               <Activity className="h-7 w-7 text-blue-700" />
             </div>
             <div>
-              <h1 className="text-white font-bold text-xl leading-none">Chikitsa HMIS</h1>
-              <p className="text-blue-300 text-xs font-medium">Hospital Management System</p>
+              <h1 className="text-white font-bold text-xl leading-none">Chikitsa</h1>
+              <p className="text-blue-300 text-xs font-medium">Clinical Operating System</p>
             </div>
           </div>
           <h2 className="text-white text-5xl font-bold leading-tight mb-6">
@@ -272,8 +272,8 @@ const SignIn: React.FC<Props> = ({ onLogin }) => {
               <Activity className="h-6 w-6 text-white" />
             </div>
             <div>
-              <h1 className="text-gray-900 font-bold text-lg leading-none">Chikitsa HMIS</h1>
-              <p className="text-gray-500 text-xs">Hospital Management System</p>
+              <h1 className="text-gray-900 font-bold text-lg leading-none">Chikitsa</h1>
+              <p className="text-gray-500 text-xs">Clinical Operating System</p>
             </div>
           </div>
 
@@ -373,7 +373,7 @@ const SignIn: React.FC<Props> = ({ onLogin }) => {
             <>
               <div className="mb-6">
                 <h2 className="text-gray-900 text-2xl font-bold mb-1">Create your account</h2>
-                <p className="text-gray-500 text-sm">Join Chikitsa HMIS as a staff member or patient.</p>
+                <p className="text-gray-500 text-sm">Join Chikitsa as a staff member or patient.</p>
               </div>
 
               {/* Google button */}
@@ -513,7 +513,7 @@ const SignIn: React.FC<Props> = ({ onLogin }) => {
           </div>
 
           <p className="text-center text-xs text-gray-400 mt-8">
-            © {new Date().getFullYear()} Chikitsa Vedic HMIS · Secure Hospital Management Platform
+            © {new Date().getFullYear()} Chikitsa · Clinical Operating System
           </p>
         </div>
       </div>
@@ -522,3 +522,4 @@ const SignIn: React.FC<Props> = ({ onLogin }) => {
 };
 
 export default SignIn;
+

@@ -220,8 +220,8 @@ const Layout: React.FC<LayoutProps> = ({ currentUser, children, activeTab, onTab
             <Activity className="h-5 w-5 text-white" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-gray-900 dark:text-white leading-none">Chikitsa HMIS</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Hospital Management</p>
+            <p className="text-sm font-bold text-gray-900 dark:text-white leading-none">Chikitsa</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Clinical Operating System</p>
           </div>
           <button onClick={() => setIsMobileMenuOpen(false)} className="ml-auto md:hidden p-1 text-gray-400 hover:text-gray-600 rounded">
             <X className="h-5 w-5" />
@@ -312,7 +312,7 @@ const Layout: React.FC<LayoutProps> = ({ currentUser, children, activeTab, onTab
 
           {/* Breadcrumb */}
           <div className="hidden md:flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
-            <span className="text-gray-400 dark:text-gray-500 text-xs">Chikitsa HMIS</span>
+            <span className="text-gray-400 dark:text-gray-500 text-xs">Chikitsa</span>
             <span className="text-gray-300 dark:text-gray-700">/</span>
             <span className="text-gray-900 dark:text-white font-medium text-xs">{PAGE_TITLES[activeTab] || 'Dashboard'}</span>
           </div>

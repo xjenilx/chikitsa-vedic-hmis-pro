@@ -82,7 +82,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ currentUser, active
 
   const handleExportEMR = (record: MedicalRecord) => {
     const lines = [
-      `CHIKITSA VEDIC HMIS — CLINICAL RECORD EXPORT`,
+      `CHIKITSA — CLINICAL RECORD EXPORT`,
       `================================================`,
       `Patient   : ${myProfile?.name || currentUser.name}`,
       `Record ID : ${record.id}`,
@@ -115,7 +115,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ currentUser, active
       ].join('\n') : '',
       ``,
       `================================================`,
-      `Exported from Chikitsa Vedic HMIS on ${new Date().toLocaleString()}`,
+      `Exported from Chikitsa on ${new Date().toLocaleString()}`,
     ].filter(l => l !== undefined).join('\n');
 
     const blob = new Blob([lines], { type: 'text/plain' });
@@ -410,3 +410,4 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ currentUser, active
 };
 
 export default PatientDashboard;
+
