@@ -1,19 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { FlaskConical, FileCheck, Clock, Upload, X, Save, Search, Plus, Activity, Microscope } from 'lucide-react';
+import { FlaskConical, FileCheck, Clock, Upload, X, Save, Search, Plus, Activity, Microscope, AlertCircle } from 'lucide-react';
 import { getLabTests, updateLabTest, addLabTest, getPatients, addNotification } from '../services/mockDatabase';
 import { useToast } from '../components/Toast';
-import { EmptyState } from '../components/ui/Loading';
 import { LabTest, Patient } from '../types';
 
-interface Props {
-  readOnly?: boolean;
-}
-
-const STATUS_STYLES: Record<string, string> = {
+const STATUS_BADGE: Record<string, string> = {
   Pending: 'bg-amber-100 text-amber-700',
   Processing: 'bg-blue-100 text-blue-700',
   Completed: 'bg-emerald-100 text-emerald-700',
 };
+
+interface Props { readOnly?: boolean; }
 
 const LabDashboard: React.FC<Props> = ({ readOnly = false }) => {
   const { toast } = useToast();
@@ -26,197 +23,181 @@ const LabDashboard: React.FC<Props> = ({ readOnly = false }) => {
   const [newTest, setNewTest] = useState({ patientId: '', testName: '' });
 
   useEffect(() => {
-    const refresh = () => {
-      setLabTests(getLabTests());
-      setPatients(getPatients());
-    };
+    const refresh = () => { setLabTests(getLabTests()); setPatients(getPatients()); };
     refresh();
     window.addEventListener('storage', refresh);
     window.addEventListener('chikitsa-update', refresh);
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('chikitsa-update', refresh);
-    };
+    return () => { window.removeEventListener('storage', refresh); window.removeEventListener('chikitsa-update', refresh); };
   }, []);
 
   const handleSaveResult = () => {
-    if (selectedTest) {
-      updateLabTest(selectedTest.id, { status: 'Completed', result: resultInput || 'Pending clinician review' });
-      toast.success(`Report finalized and shared for ${selectedTest.patientName}.`, 'Lab synced');
-      addNotification({ title: 'Lab Result Published', message: `${selectedTest.testName} result finalized for ${selectedTest.patientName}.`, timestamp: 'Just now', read: false, type: 'success' });
-      setSelectedTest(null);
-      setResultInput('');
-    }
+    if (!selectedTest) return;
+    updateLabTest(selectedTest.id, { status: 'Completed', result: resultInput || 'Pending clinician review' });
+    addNotification({ title: 'Lab Result Published', message: `${selectedTest.testName} finalized for ${selectedTest.patientName}.`, timestamp: 'Just now', read: false, type: 'success' });
+    toast.success(`Report finalized for ${selectedTest.patientName}.`, 'Lab synced');
+    setSelectedTest(null); setResultInput('');
   };
 
   const handleCreateTest = () => {
-    if (!newTest.patientId || !newTest.testName.trim()) {
-      toast.error('Select a patient and enter a test name.', 'Missing details');
-      return;
-    }
-    const patient = patients.find((p) => p.id === newTest.patientId);
-    if (!patient) return;
-    addLabTest({
-      id: Math.random().toString(36).slice(2, 11),
-      patientId: patient.id,
-      patientName: patient.name,
-      testName: newTest.testName.trim(),
-      status: 'Pending',
-    });
-    toast.success(`Test request created for ${patient.name}.`, 'Request logged');
-    setShowNewModal(false);
-    setNewTest({ patientId: '', testName: '' });
+    if (!newTest.patientId || !newTest.testName.trim()) { toast.error('Select a patient and enter a test name.', 'Missing details'); return; }
+    const p = patients.find(x => x.id === newTest.patientId);
+    if (!p) return;
+    addLabTest({ id: Math.random().toString(36).slice(2, 11), patientId: p.id, patientName: p.name, testName: newTest.testName.trim(), status: 'Pending' });
+    toast.success(`Test request created for ${p.name}.`, 'Request logged');
+    setShowNewModal(false); setNewTest({ patientId: '', testName: '' });
   };
 
-  const filteredTests = labTests.filter(
-    (t) => t.patientName.toLowerCase().includes(searchTerm.toLowerCase()) || t.testName.toLowerCase().includes(searchTerm.toLowerCase()),
+  const filtered = labTests.filter(t =>
+    t.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    t.testName.toLowerCase().includes(searchTerm.toLowerCase())
   );
-  const pendingCount = labTests.filter((t) => t.status !== 'Completed').length;
+
+  const pending = labTests.filter(t => t.status !== 'Completed').length;
+  const completed = labTests.filter(t => t.status === 'Completed').length;
 
   return (
-    <div className="space-y-12 animate-fade-in pb-24">
-      <div className="flex flex-col sm:flex-row justify-between items-end gap-8">
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-6xl font-black text-slate-900 tracking-tighter uppercase leading-none">Diagnostics Core</h2>
-          <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em] mt-4 flex items-center gap-3">
-            <Microscope className="h-4 w-4 text-blue-500" /> Sample Pipeline • Result Registry • Quality Control
-          </p>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Laboratory</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Sample pipeline and diagnostic results</p>
         </div>
         {!readOnly && (
-          <button onClick={() => setShowNewModal(true)} className="bg-slate-900 text-white px-10 py-5 rounded-[2.5rem] font-black uppercase text-xs tracking-widest shadow-2xl flex items-center gap-4 transition-all hover:bg-blue-600">
-            <Plus className="h-6 w-6" /> New Test Request
+          <button onClick={() => setShowNewModal(true)} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+            <Plus className="h-4 w-4" /> New Test Request
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-6">
-          <div className="p-4 bg-blue-50 rounded-2xl text-blue-600"><FlaskConical className="h-6 w-6" /></div>
-          <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Total Tests</p><p className="text-2xl font-black text-slate-900">{labTests.length}</p></div>
-        </div>
-        <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-6">
-          <div className="p-4 bg-amber-50 rounded-2xl text-amber-600"><Clock className="h-6 w-6" /></div>
-          <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">In Progress</p><p className="text-2xl font-black text-slate-900">{pendingCount}</p></div>
-        </div>
-        <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-6">
-          <div className="p-4 bg-emerald-50 rounded-2xl text-emerald-600"><FileCheck className="h-6 w-6" /></div>
-          <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Completed</p><p className="text-2xl font-black text-slate-900">{labTests.length - pendingCount}</p></div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-100 flex items-center gap-4 px-8 py-5">
-        <Search className="h-5 w-5 text-slate-400" />
-        <input type="text" placeholder="Search by patient or test..." className="flex-1 bg-transparent outline-none text-sm font-bold" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{filteredTests.length} records</span>
-      </div>
-
-      <div className="bg-white rounded-[4rem] shadow-sm border border-slate-100 overflow-hidden">
-        {filteredTests.length === 0 ? (
-          <EmptyState icon={FlaskConical} title="No Tests Found" description="No lab tests match the current filter. Create a new test request to begin the pipeline." />
-        ) : (
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b">
-              <tr>
-                <th className="px-10 py-8">Test</th>
-                <th className="px-10 py-8">Patient</th>
-                <th className="px-10 py-8">Status</th>
-                <th className="px-10 py-8">Result</th>
-                {!readOnly && <th className="px-10 py-8 text-right">Action</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTests.map((test) => (
-                <tr key={test.id} className="hover:bg-slate-50/50 transition-all">
-                  <td className="px-10 py-8">
-                    <div className="flex items-center gap-4">
-                      <div className="bg-blue-50 p-3 rounded-2xl text-blue-600"><FlaskConical className="h-5 w-5" /></div>
-                      <div>
-                        <p className="font-black text-slate-900">{test.testName}</p>
-                        <p className="text-[10px] text-slate-400 font-mono">#{test.id}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-10 py-8 font-bold text-slate-700">{test.patientName}</td>
-                  <td className="px-10 py-8">
-                    <span className={`px-4 py-1.5 rounded-2xl text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-2 ${STATUS_STYLES[test.status]}`}>
-                      {test.status === 'Completed' ? <FileCheck className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                      {test.status}
-                    </span>
-                  </td>
-                  <td className="px-10 py-8 text-xs text-slate-500 max-w-xs truncate font-medium italic">{test.result || 'Awaiting entry...'}</td>
-                  {!readOnly && (
-                    <td className="px-10 py-8 text-right">
-                      {test.status !== 'Completed' ? (
-                        <button onClick={() => { setSelectedTest(test); setResultInput(''); }} className="bg-slate-900 text-white px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-blue-600 transition-all inline-flex items-center gap-2 ml-auto">
-                          <Upload className="h-3 w-3" /> Record
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-black text-slate-300 uppercase">Archived</span>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      {/* Result entry modal */}
-      {selectedTest && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><Microscope className="h-6 w-6" /></div>
-                <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">Diagnostic Entry</h3>
-              </div>
-              <button onClick={() => setSelectedTest(null)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-500" /></button>
+      {/* KPIs */}
+      <div className="grid grid-cols-3 gap-4">
+        {[
+          { label: 'Total Tests', value: labTests.length, icon: FlaskConical, color: 'bg-blue-50 text-blue-600' },
+          { label: 'Pending / Processing', value: pending, icon: Clock, color: pending > 0 ? 'bg-amber-50 text-amber-600' : 'bg-gray-50 text-gray-400' },
+          { label: 'Completed', value: completed, icon: FileCheck, color: 'bg-emerald-50 text-emerald-600' },
+        ].map(s => (
+          <div key={s.label} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+            <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${s.color}`}>
+              <s.icon className="h-5 w-5" />
             </div>
-            <div className="p-10 space-y-6">
-              <div className="bg-blue-50 p-5 rounded-2xl border border-blue-100">
-                <p className="text-[10px] font-black text-blue-700 uppercase tracking-widest mb-1">Testing For</p>
-                <p className="font-black text-slate-900 text-lg">{selectedTest.testName}</p>
-                <p className="text-sm text-slate-500 mt-1">Patient: {selectedTest.patientName}</p>
+            <div>
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{s.label}</p>
+              <p className="text-xl font-bold text-gray-900 dark:text-white">{s.value}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Search + table */}
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
+          <Search className="h-4 w-4 text-gray-400 flex-shrink-0" />
+          <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Search by patient or test name…" className="flex-1 bg-transparent outline-none text-sm text-gray-900 dark:text-white placeholder:text-gray-400" />
+          <span className="text-xs text-gray-400">{filtered.length} records</span>
+        </div>
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 dark:bg-gray-800">
+            <tr>
+              {['Test', 'Patient', 'Status', 'Result', !readOnly ? 'Action' : ''].filter(Boolean).map(h => (
+                <th key={h} className="text-left px-5 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            {filtered.length === 0 ? (
+              <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-gray-400">No tests found.</td></tr>
+            ) : filtered.map(t => (
+              <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                <td className="px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <FlaskConical className="h-4 w-4 text-blue-500 flex-shrink-0" />
+                    <div>
+                      <p className="font-medium text-gray-900 dark:text-white">{t.testName}</p>
+                      <p className="text-xs text-gray-400 font-mono">#{t.id.slice(0, 8)}</p>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-5 py-4 text-gray-700 dark:text-gray-300">{t.patientName}</td>
+                <td className="px-5 py-4">
+                  <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[t.status]}`}>
+                    {t.status === 'Completed' ? <FileCheck className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                    {t.status}
+                  </span>
+                </td>
+                <td className="px-5 py-4 text-xs text-gray-400 max-w-xs truncate italic">{t.result || '—'}</td>
+                {!readOnly && (
+                  <td className="px-5 py-4">
+                    {t.status !== 'Completed' ? (
+                      <button onClick={() => { setSelectedTest(t); setResultInput(''); }} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-all">
+                        <Upload className="h-3 w-3" /> Record
+                      </button>
+                    ) : <span className="text-xs text-gray-300">Archived</span>}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Record Result Modal */}
+      {selectedTest && (
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setSelectedTest(null)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Microscope className="h-5 w-5 text-blue-600" />
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Record Result</h3>
+                  <p className="text-xs text-gray-500">{selectedTest.testName} · {selectedTest.patientName}</p>
+                </div>
+              </div>
+              <button onClick={() => setSelectedTest(null)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 border border-blue-100 dark:border-blue-800">
+                <p className="text-xs font-semibold text-blue-800 dark:text-blue-300">Test: {selectedTest.testName}</p>
+                <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">Patient: {selectedTest.patientName}</p>
               </div>
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Result Findings / Values</label>
-                <textarea className="w-full bg-slate-50 rounded-2xl p-5 h-40 outline-none focus:ring-2 focus:ring-blue-500 resize-none font-medium text-sm" placeholder="Enter numerical values or diagnostic observations..." value={resultInput} onChange={(e) => setResultInput(e.target.value)} />
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-2">Findings / Values</label>
+                <textarea className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none h-32" placeholder="Enter numerical values or diagnostic observations…" value={resultInput} onChange={e => setResultInput(e.target.value)} />
               </div>
-              <button onClick={handleSaveResult} className="w-full bg-blue-600 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-700 transition-all shadow-xl flex items-center justify-center gap-2">
-                <Save className="h-5 w-5" /> Finalize & Sync Report
-              </button>
+              <div className="flex gap-3">
+                <button onClick={() => setSelectedTest(null)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleSaveResult} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+                  <Save className="h-4 w-4" /> Finalize Report
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* New test request modal */}
+      {/* New Test Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><Activity className="h-6 w-6" /></div>
-                <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">New Test Request</h3>
-              </div>
-              <button onClick={() => setShowNewModal(false)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-500" /></button>
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowNewModal(false)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-sm rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">New Test Request</h3>
+              <button onClick={() => setShowNewModal(false)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
             </div>
-            <div className="p-10 space-y-6">
+            <div className="p-5 space-y-4">
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Patient</label>
-                <select value={newTest.patientId} onChange={(e) => setNewTest({ ...newTest, patientId: e.target.value })} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
-                  <option value="">Select patient...</option>
-                  {patients.map((p) => (<option key={p.id} value={p.id}>{p.name} ({p.id})</option>))}
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Patient</label>
+                <select value={newTest.patientId} onChange={e => setNewTest(t => ({ ...t, patientId: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">Select patient…</option>
+                  {patients.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Test Name</label>
-                <input type="text" value={newTest.testName} onChange={(e) => setNewTest({ ...newTest, testName: e.target.value })} placeholder="e.g. Complete Blood Count" className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Test Name</label>
+                <input value={newTest.testName} onChange={e => setNewTest(t => ({ ...t, testName: e.target.value }))} placeholder="e.g. Complete Blood Count" className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </div>
-              <button onClick={handleCreateTest} className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all shadow-xl">
-                Create Request
-              </button>
+              <div className="flex gap-3 pt-1">
+                <button onClick={() => setShowNewModal(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleCreateTest} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">Create Request</button>
+              </div>
             </div>
           </div>
         </div>
