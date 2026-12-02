@@ -8,8 +8,7 @@ import {
   getPatients, addPatient, generateId, getBeds, getFeedbacks, addFeedback,
   createBill, getBills, updatePatient, addNotification, recordPayment
 } from '../services/mockDatabase';
-import { Patient, Role, Gender, Bed, Feedback, Bill } from '../types';
-import { simulateInsurancePreAuth } from '../services/geminiService';
+import { Patient, Role, Gender, Bed, Feedback, Bill } from '../types';import { simulateInsurancePreAuth } from '../services/geminiService';
 import { useToast } from '../components/Toast';
 import { EmptyState } from '../components/ui/Loading';
 import { validate } from '../services/validation';
@@ -146,6 +145,43 @@ const ReceptionDashboard: React.FC<{ userRole: Role }> = ({ userRole }) => {
     toast.success(`Payment recorded for invoice ${showPaymentModal.id}.`, 'Invoice paid');
     setShowPaymentModal(null);
     setPaymentForm({ method: 'Cash', txnId: '' });
+  };
+
+  const handlePrintBill = (b: Bill) => {
+    const lines = [
+      `╔══════════════════════════════════════════════╗`,
+      `║           CHIKITSA — PAYMENT RECEIPT          ║`,
+      `╚══════════════════════════════════════════════╝`,
+      ``,
+      `Invoice No : ${b.id}`,
+      `Patient    : ${b.patientName}`,
+      `Date       : ${b.date}`,
+      ``,
+      `── ITEMS ──────────────────────────────────────`,
+      ...b.items.map(item => `  ${item.description.padEnd(30)} ₹${item.cost.toLocaleString()}`),
+      ``,
+      `── TOTAL ──────────────────────────────────────`,
+      `  GRAND TOTAL                       ₹${b.total.toLocaleString()}`,
+      ``,
+      `  Payment Status : ${b.status}`,
+      b.paymentMethod ? `  Payment Method : ${b.paymentMethod}` : '',
+      b.transactionId  ? `  Transaction ID : ${b.transactionId}` : '',
+      b.tpaStatus      ? `  TPA Status     : ${b.tpaStatus}` : '',
+      ``,
+      `════════════════════════════════════════════════`,
+      `  Thank you for choosing Chikitsa Hospital.`,
+      `  Generated: ${new Date().toLocaleString('en-IN')}`,
+    ].filter(l => l !== undefined).join('\n');
+    const blob = new Blob([lines], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Receipt_${b.id}_${b.patientName.replace(/\s+/g, '_')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(`Receipt downloaded for ${b.id}.`, 'Printed');
   };
 
   const SentimentWidget = () => (
@@ -417,6 +453,13 @@ const ReceptionDashboard: React.FC<{ userRole: Role }> = ({ userRole }) => {
                        </div>
                        <div className="flex items-center gap-6">
                          <p className="text-4xl font-black text-slate-900 tracking-tighter">₹{b.total.toLocaleString()}.00</p>
+                         <button
+                           onClick={() => handlePrintBill(b)}
+                           className="bg-slate-100 text-slate-700 px-5 py-2 rounded-2xl font-black uppercase text-[9px] tracking-widest hover:bg-slate-200 transition-all shadow-sm whitespace-nowrap"
+                           title="Download receipt"
+                         >
+                           🖨 Print
+                         </button>
                          {b.status !== 'Paid' && (
                            <button
                              onClick={() => { setShowPaymentModal(b); setPaymentForm({ method: 'Cash', txnId: '' }); }}

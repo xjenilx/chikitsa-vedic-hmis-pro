@@ -46,10 +46,10 @@ const SEED_BEDS: Bed[] = [
 ];
 
 const SEED_PATIENTS: Patient[] = [
-  { id: 'p1', name: 'Rajesh Kumar', age: 52, gender: Gender.MALE, contact: '9988776655', bloodGroup: 'O+', address: 'Sector 4, Varanasi', type: 'IPD', registeredDate: '2024-01-10', insuranceStatus: 'Verified', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Rajesh', bedId: 'b1' },
-  { id: 'p2', name: 'Sita Verma', age: 47, gender: Gender.FEMALE, contact: '9876543210', bloodGroup: 'A+', address: 'Lanka, Varanasi', type: 'IPD', registeredDate: '2024-03-22', insuranceStatus: 'Pending', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Sita', bedId: 'b3' },
-  { id: 'p3', name: 'Aarav Sharma', age: 9, gender: Gender.MALE, contact: '9001122334', bloodGroup: 'B+', address: 'Sigra, Varanasi', type: 'OPD', registeredDate: '2024-05-02', insuranceStatus: 'None', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Aarav', bedId: 'b6' },
-  { id: 'p4', name: 'Meera Iyer', age: 34, gender: Gender.FEMALE, contact: '9445566778', bloodGroup: 'AB+', address: 'Bhelupur, Varanasi', type: 'ER', registeredDate: '2024-05-18', insuranceStatus: 'Rejected', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Meera' },
+  { id: 'p1', name: 'Rajesh Kumar', age: 52, gender: Gender.MALE, contact: '9988776655', bloodGroup: 'O+', address: 'Sector 4, Varanasi', type: 'IPD', registeredDate: '2024-01-10', insuranceStatus: 'Verified', insuranceProvider: 'Star Health', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Rajesh', bedId: 'b1', emergencyContact: 'Sunita Kumar – 9876543211 (Wife)' },
+  { id: 'p2', name: 'Sita Verma', age: 47, gender: Gender.FEMALE, contact: '9876543210', bloodGroup: 'A+', address: 'Lanka, Varanasi', type: 'IPD', registeredDate: '2024-03-22', insuranceStatus: 'Pending', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Sita', bedId: 'b3', emergencyContact: 'Ram Verma – 9123456789 (Husband)' },
+  { id: 'p3', name: 'Aarav Sharma', age: 9, gender: Gender.MALE, contact: '9001122334', bloodGroup: 'B+', address: 'Sigra, Varanasi', type: 'OPD', registeredDate: '2024-05-02', insuranceStatus: 'None', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Aarav', bedId: 'b6', emergencyContact: 'Priya Sharma – 9001122335 (Mother)' },
+  { id: 'p4', name: 'Meera Iyer', age: 34, gender: Gender.FEMALE, contact: '9445566778', bloodGroup: 'AB+', address: 'Bhelupur, Varanasi', type: 'ER', registeredDate: '2024-05-18', insuranceStatus: 'Rejected', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Meera', emergencyContact: 'Rajan Iyer – 9445566779 (Brother)' },
 ];
 
 const SEED_APPOINTMENTS: Appointment[] = [
@@ -66,8 +66,12 @@ const SEED_EMR: MedicalRecord[] = [
 
 const SEED_LAB_TESTS: LabTest[] = [
   { id: 'lt1', patientId: 'p1', patientName: 'Rajesh Kumar', testName: 'Lipid Profile', status: 'Completed', result: 'Total Cholesterol 198 mg/dL, HDL 42, LDL 128, Triglycerides 140. Borderline-high LDL.' },
-  { id: 'lt2', patientId: 'p2', patientName: 'Sita Verma', testName: 'CBC', status: 'Processing' },
+  { id: 'lt2', patientId: 'p2', patientName: 'Sita Verma', testName: 'Complete Blood Count (CBC)', status: 'Processing' },
   { id: 'lt3', patientId: 'p4', patientName: 'Meera Iyer', testName: 'Troponin I (High Sensitivity)', status: 'Pending' },
+  { id: 'lt4', patientId: 'p1', patientName: 'Rajesh Kumar', testName: 'Chest X-Ray (PA View)', status: 'Completed', result: 'Mild cardiomegaly noted. Lung fields clear. No pleural effusion.' },
+  { id: 'lt5', patientId: 'p3', patientName: 'Aarav Sharma', testName: 'Blood Sugar (Fasting)', status: 'Completed', result: 'Fasting glucose 92 mg/dL — Within normal range.' },
+  { id: 'lt6', patientId: 'p2', patientName: 'Sita Verma', testName: 'MRI Brain (Without Contrast)', status: 'Pending' },
+  { id: 'lt7', patientId: 'p4', patientName: 'Meera Iyer', testName: 'ECG 12-Lead', status: 'Processing' },
 ];
 
 const SEED_BLOOD: BloodStock[] = [
@@ -211,6 +215,17 @@ export const addMedicine = (m: Medicine) => {
   notifyStorageChange();
 };
 
+export const sellMedicine = (id: string, qty: number): boolean => {
+  const current = getInventory();
+  const idx = current.findIndex(m => m.id === id);
+  if (idx === -1) return false;
+  if (current[idx].stock < qty) return false;
+  current[idx].stock = current[idx].stock - qty;
+  save('inventory', current);
+  notifyStorageChange();
+  return true;
+};
+
 export const updateMedicine = (id: string, upd: Partial<Medicine>) => {
   const current = getInventory();
   const idx = current.findIndex(m => m.id === id);
@@ -344,6 +359,9 @@ export const updateAppointment = (id: string, upd: Partial<Appointment>) => {
     notifyStorageChange();
   }
 };
+
+export const cancelAppointment = (id: string) => updateAppointment(id, { status: 'Cancelled' });
+export const rescheduleAppointment = (id: string, date: string, time: string) => updateAppointment(id, { date, time, status: 'Scheduled' });
 
 // ----- AMBULANCES -----
 export const updateAmbulance = (id: string, upd: Partial<Ambulance>) => {

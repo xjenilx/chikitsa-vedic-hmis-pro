@@ -1,12 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Activity, Download, X, Loader2, ShieldCheck, Volume2, Video as VideoIcon,
-  MapPin, Search, ExternalLink, Zap, Waves, BrainCircuit, Droplet, Target,
-  Calendar, Plus, Clock, CheckCircle2, AlertCircle
+  Activity, Download, X, Loader2, ShieldCheck, Volume2,
+  Calendar, Plus, Clock, CheckCircle2, AlertCircle,
+  Phone, User, FileText, Stethoscope, Pill, ChevronRight,
+  MapPin, Heart, Info
 } from 'lucide-react';
-import { getEMR, getPatients, getAppointments, addAppointment, getUsers, generateId } from '../services/mockDatabase';
-import { MedicalRecord, Patient, User as UserType, Appointment } from '../types';
-import { generateTherapyVideo, speakClinicalReport, discoveryNearbyCenters } from '../services/geminiService';
+import {
+  getEMR, getPatients, getAppointments, addAppointment,
+  getUsers, generateId, cancelAppointment, rescheduleAppointment
+} from '../services/mockDatabase';
+import { MedicalRecord, Patient, User as UserType, Appointment, Role } from '../types';
+import { speakClinicalReport } from '../services/geminiService';
 import { useToast } from '../components/Toast';
 
 interface PatientDashboardProps {
@@ -15,258 +19,364 @@ interface PatientDashboardProps {
   setActiveTab: (tab: string) => void;
 }
 
+const STATUS_BADGE: Record<string, string> = {
+  Scheduled: 'bg-blue-100 text-blue-700',
+  Completed: 'bg-emerald-100 text-emerald-700',
+  Cancelled: 'bg-gray-100 text-gray-500',
+  'In-Progress': 'bg-amber-100 text-amber-700',
+};
+
+const PRIORITY_BADGE: Record<string, string> = {
+  Routine: 'bg-gray-100 text-gray-600',
+  Urgent: 'bg-amber-100 text-amber-700',
+  Emergency: 'bg-red-100 text-red-700',
+};
+
+const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all';
+
 const PatientDashboard: React.FC<PatientDashboardProps> = ({ currentUser, activeTab = 'dashboard', setActiveTab }) => {
   const { toast } = useToast();
   const [myRecords, setMyRecords] = useState<MedicalRecord[]>([]);
   const [myProfile, setMyProfile] = useState<Patient | undefined>(undefined);
   const [myAppointments, setMyAppointments] = useState<Appointment[]>([]);
   const [doctors, setDoctors] = useState<UserType[]>([]);
-  const [restorationScore, setRestorationScore] = useState(84);
-  const [orbitAngle, setOrbitAngle] = useState(0);
-  const [showBookModal, setShowBookModal] = useState(false);
-  const [bookForm, setBookForm] = useState({ doctorId: '', date: '', time: '', priority: 'Routine' as Appointment['priority'] });
-
   const [isNarrating, setIsNarrating] = useState<string | null>(null);
-  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [showVideoModal, setShowVideoModal] = useState(false);
-  const [discoveryResults, setDiscoveryResults] = useState<{text: string, sources: any[]} | null>(null);
-  const [isSearching, setIsSearching] = useState(false);
+  const [showBookModal, setShowBookModal] = useState(false);
+  const [showRescheduleModal, setShowRescheduleModal] = useState<Appointment | null>(null);
+  const [bookForm, setBookForm] = useState({ doctorId: '', date: '', time: '09:00 AM', priority: 'Routine' as Appointment['priority'] });
+  const [rescheduleForm, setRescheduleForm] = useState({ date: '', time: '09:00 AM' });
 
   useEffect(() => {
-    const patients = getPatients();
-    const profile = patients.find(p => p.id === currentUser.id) || patients.find(p => p.id === 'p1') || patients[0];
-    if (profile) {
-      setMyProfile(profile);
-      setMyRecords(getEMR().filter(r => r.patientId === profile.id));
-      setMyAppointments(getAppointments().filter(a => a.patientId === profile.id));
-    }
-    setDoctors(getUsers().filter(u => u.role === 'Doctor'));
-    const orbitInterval = setInterval(() => setOrbitAngle(prev => (prev + 1) % 360), 30);
-    return () => clearInterval(orbitInterval);
+    const refresh = () => {
+      const patients = getPatients();
+      const profile = patients.find(p => p.id === currentUser.id) || patients.find(p => p.id === 'p1') || patients[0];
+      if (profile) {
+        setMyProfile(profile);
+        setMyRecords(getEMR().filter(r => r.patientId === profile.id));
+        setMyAppointments(getAppointments().filter(a => a.patientId === profile.id));
+      }
+      setDoctors(getUsers().filter(u => u.role === Role.DOCTOR));
+    };
+    refresh();
+    window.addEventListener('storage', refresh);
+    window.addEventListener('chikitsa-update', refresh);
+    return () => { window.removeEventListener('storage', refresh); window.removeEventListener('chikitsa-update', refresh); };
   }, [currentUser]);
 
   const handleNarrate = async (record: MedicalRecord) => {
     if (isNarrating) return;
     setIsNarrating(record.id);
-    const summary = await speakClinicalReport(`Clinical summary for ${record.date}. Diagnosis: ${record.diagnosis}. Your integrated prescription is ${record.prescription}.`);
-    if (summary) {
-      summary.onended = () => setIsNarrating(null);
-      summary.start();
-    } else {
-      setIsNarrating(null);
-    }
-  };
-
-  const handleBookAppointment = () => {
-    if (!bookForm.doctorId || !bookForm.date || !bookForm.time) {
-      toast.error('Select a doctor, date, and time.', 'Missing details');
-      return;
-    }
-    const doctor = doctors.find(d => d.id === bookForm.doctorId);
-    addAppointment({
-      id: generateId(),
-      patientId: myProfile?.id || 'p1',
-      patientName: myProfile?.name || currentUser.name,
-      doctorId: bookForm.doctorId,
-      date: bookForm.date,
-      time: bookForm.time,
-      status: 'Scheduled',
-      priority: bookForm.priority,
-    });
-    setMyAppointments(getAppointments().filter(a => a.patientId === (myProfile?.id || 'p1')));
-    toast.success(`Appointment booked with ${doctor?.name || 'doctor'} on ${bookForm.date}.`, 'Booked');
-    setShowBookModal(false);
-    setBookForm({ doctorId: '', date: '', time: '', priority: 'Routine' });
+    try {
+      const src = await speakClinicalReport(`Clinical summary for ${record.date}. Diagnosis: ${record.diagnosis}. Prescription: ${record.prescription}.`);
+      if (src) {
+        src.onended = () => setIsNarrating(null);
+        src.start();
+      } else { setIsNarrating(null); }
+    } catch { setIsNarrating(null); }
   };
 
   const handleExportEMR = (record: MedicalRecord) => {
     const lines = [
       `CHIKITSA — CLINICAL RECORD EXPORT`,
-      `================================================`,
+      `=====================================`,
       `Patient   : ${myProfile?.name || currentUser.name}`,
       `Record ID : ${record.id}`,
       `Date      : ${record.date}`,
       ``,
       `DIAGNOSIS`,
-      `---------`,
       record.diagnosis,
       ``,
       `SYMPTOMS`,
-      `--------`,
       record.symptoms || '—',
       ``,
       `PRESCRIPTION`,
-      `------------`,
       record.prescription,
       ``,
       `CLINICAL NOTES`,
-      `--------------`,
       record.notes || '—',
       ``,
-      record.vitals ? [
-        `VITALS`,
-        `------`,
-        `Blood Pressure : ${record.vitals.bp}`,
-        `Heart Rate     : ${record.vitals.hr} bpm`,
-        `Temperature    : ${record.vitals.temp}`,
-        `SpO2           : ${record.vitals.spo2}%`,
-        `Respiration    : ${record.vitals.respiration} rpm`,
-      ].join('\n') : '',
-      ``,
-      `================================================`,
+      `=====================================`,
       `Exported from Chikitsa on ${new Date().toLocaleString()}`,
-    ].filter(l => l !== undefined).join('\n');
-
+    ].join('\n');
     const blob = new Blob([lines], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `EMR_${record.id}_${record.date}.txt`;
-    document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast.success(`EMR record downloaded as EMR_${record.id}_${record.date}.txt`, 'Exported');
+    toast.success('Record downloaded.', 'Exported');
   };
 
-  const handleAnimateRecovery = async () => {
-    const keySelected = await (window as any).aistudio?.hasSelectedApiKey();
-    if (!keySelected && (window as any).aistudio?.openSelectKey) {
-      await (window as any).aistudio.openSelectKey();
-    }
-    
-    setIsGeneratingVideo(true);
-    setShowVideoModal(true);
-    const prompt = `A 3D clinical visualization of cellular respiratory recovery with glowing golden Vedic energy flowing through anatomical structures, high-fidelity render.`;
-    const vid = await generateTherapyVideo(prompt);
-    setVideoUrl(vid);
-    setIsGeneratingVideo(false);
+  const handleBookAppointment = () => {
+    if (!bookForm.doctorId || !bookForm.date || !bookForm.time) { toast.error('Select a doctor, date, and time.', 'Missing details'); return; }
+    const doctor = doctors.find(d => d.id === bookForm.doctorId);
+    addAppointment({ id: generateId(), patientId: myProfile?.id || 'p1', patientName: myProfile?.name || currentUser.name, doctorId: bookForm.doctorId, date: bookForm.date, time: bookForm.time, status: 'Scheduled', priority: bookForm.priority });
+    toast.success(`Appointment booked with ${doctor?.name || 'doctor'} on ${bookForm.date}.`, 'Booked');
+    setShowBookModal(false);
+    setBookForm({ doctorId: '', date: '', time: '09:00 AM', priority: 'Routine' });
+    setMyAppointments(getAppointments().filter(a => a.patientId === (myProfile?.id || 'p1')));
   };
 
-  const RestorationOrbit = () => {
-    const radius = 140;
-    const circumference = 2 * Math.PI * radius;
-    const offset = circumference * (1 - restorationScore / 100);
+  const handleCancel = (apt: Appointment) => {
+    if (!window.confirm(`Cancel appointment with ${doctors.find(d => d.id === apt.doctorId)?.name || 'doctor'} on ${apt.date}?`)) return;
+    cancelAppointment(apt.id);
+    toast.success('Appointment cancelled.', 'Cancelled');
+    setMyAppointments(getAppointments().filter(a => a.patientId === (myProfile?.id || 'p1')));
+  };
+
+  const handleReschedule = () => {
+    if (!showRescheduleModal) return;
+    if (!rescheduleForm.date || !rescheduleForm.time) { toast.error('Select a new date and time.', 'Missing'); return; }
+    rescheduleAppointment(showRescheduleModal.id, rescheduleForm.date, rescheduleForm.time);
+    toast.success(`Rescheduled to ${rescheduleForm.date} at ${rescheduleForm.time}.`, 'Rescheduled');
+    setShowRescheduleModal(null);
+    setRescheduleForm({ date: '', time: '09:00 AM' });
+    setMyAppointments(getAppointments().filter(a => a.patientId === (myProfile?.id || 'p1')));
+  };
+
+  /* ── Health Overview tab (dashboard) ── */
+  if (activeTab === 'dashboard') {
+    const upcoming = myAppointments.filter(a => a.status === 'Scheduled').length;
+    const totalRecords = myRecords.length;
     return (
-      <div className="relative h-80 w-80 flex items-center justify-center">
-         <div className="absolute inset-0 bg-blue-500/10 rounded-full blur-[80px] animate-pulse"></div>
-         <svg className="w-full h-full transform -rotate-90">
-            <circle cx="160" cy="160" r={radius} stroke="currentColor" strokeWidth="2" fill="transparent" className="text-slate-100" />
-            <circle 
-              cx="160" cy="160" r={radius} stroke="currentColor" strokeWidth="12" fill="transparent" 
-              strokeDasharray={circumference} 
-              strokeDashoffset={offset} 
-              className="text-blue-600 transition-all duration-1000 ease-out" 
-              strokeLinecap="round"
-            />
-         </svg>
-         <div 
-           className="absolute h-10 w-10 bg-amber-500 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.6)] flex items-center justify-center border-4 border-white z-20" 
-           style={{ transform: `rotate(${orbitAngle}deg) translate(${radius}px) rotate(-${orbitAngle}deg)` }}
-         >
-           <Zap className="h-4 w-4 text-white" />
-         </div>
-         <div className="absolute flex flex-col items-center text-center">
-            <p className="text-8xl font-black text-slate-900 tracking-tighter leading-none">{restorationScore}%</p>
-            <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.5em] mt-3">Vital Sync</p>
-         </div>
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Health Overview</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Welcome back, {myProfile?.name || currentUser.name}</p>
+        </div>
+
+        {/* Profile card */}
+        {myProfile && (
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-5">
+            <div className="flex items-start gap-5">
+              <img src={myProfile.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(myProfile.name)}&background=1d4ed8&color=fff`} className="w-16 h-16 rounded-full object-cover ring-4 ring-gray-100 dark:ring-gray-700 flex-shrink-0" alt={myProfile.name} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">{myProfile.name}</h2>
+                    <div className="flex items-center gap-3 mt-1 flex-wrap">
+                      <span className="text-sm text-gray-500">{myProfile.age} years · {myProfile.gender}</span>
+                      <span className="text-xs bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 px-2 py-0.5 rounded font-semibold">{myProfile.bloodGroup}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded font-medium ${myProfile.type === 'IPD' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>{myProfile.type}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded font-medium ${myProfile.insuranceStatus === 'Verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{myProfile.insuranceStatus} Insurance</span>
+                    </div>
+                  </div>
+                  <button onClick={() => setActiveTab('appointments')} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm flex-shrink-0">
+                    <Plus className="h-4 w-4" /> Book Appointment
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                  <div className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">Contact</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{myProfile.contact}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-gray-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">Address</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{myProfile.address || '—'}</p>
+                    </div>
+                  </div>
+                  {myProfile.emergencyContact && (
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="h-4 w-4 text-red-500 flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-red-600 dark:text-red-400">Emergency Contact</p>
+                        <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{myProfile.emergencyContact}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* KPIs */}
+        <div className="grid grid-cols-3 gap-4">
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+            <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center"><Calendar className="h-4 w-4 text-blue-600" /></div>
+            <div><p className="text-xs text-gray-500">Upcoming</p><p className="text-xl font-bold text-gray-900 dark:text-white">{upcoming}</p></div>
+          </div>
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+            <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center"><FileText className="h-4 w-4 text-indigo-600" /></div>
+            <div><p className="text-xs text-gray-500">Medical Records</p><p className="text-xl font-bold text-gray-900 dark:text-white">{totalRecords}</p></div>
+          </div>
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center"><ShieldCheck className="h-4 w-4 text-emerald-600" /></div>
+            <div><p className="text-xs text-gray-500">Insurance</p><p className="text-sm font-bold text-gray-900 dark:text-white">{myProfile?.insuranceStatus || '—'}</p></div>
+          </div>
+        </div>
+
+        {/* Recent appointments */}
+        {myAppointments.filter(a => a.status === 'Scheduled').length > 0 && (
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Upcoming Appointments</h3>
+              <button onClick={() => setActiveTab('appointments')} className="text-xs text-blue-600 hover:text-blue-700 font-medium">View all →</button>
+            </div>
+            <div className="divide-y divide-gray-100 dark:divide-gray-800">
+              {myAppointments.filter(a => a.status === 'Scheduled').slice(0, 3).map(a => {
+                const doc = doctors.find(d => d.id === a.doctorId);
+                return (
+                  <div key={a.id} className="flex items-center justify-between px-5 py-4">
+                    <div className="flex items-center gap-4">
+                      <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center"><Calendar className="h-4 w-4 text-blue-600" /></div>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900 dark:text-white">{doc?.name || 'Doctor'}</p>
+                        <p className="text-xs text-gray-500">{doc?.specialization || doc?.department || 'General'} · {a.date} at {a.time}</p>
+                      </div>
+                    </div>
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${PRIORITY_BADGE[a.priority]}`}>{a.priority}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
-  };
+  }
 
+  /* ── Appointments tab ── */
   if (activeTab === 'appointments') {
-    const APT_STATUS: Record<string, string> = {
-      Scheduled: 'bg-blue-100 text-blue-700',
-      Completed: 'bg-emerald-100 text-emerald-700',
-      Cancelled: 'bg-slate-100 text-slate-500',
-      'In-Progress': 'bg-amber-100 text-amber-700',
-    };
     return (
-      <div className="space-y-10 animate-fade-in pb-20">
-        <div className="flex flex-col sm:flex-row justify-between items-end gap-6">
+      <div className="space-y-5">
+        <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-5xl font-black text-slate-900 tracking-tighter uppercase">My Appointments</h2>
-            <p className="text-slate-500 font-bold text-[10px] uppercase tracking-[0.4em] mt-3">Scheduled visits, follow-ups & virtual consultations</p>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white">My Appointments</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Book, cancel, or reschedule your appointments</p>
           </div>
-          <button onClick={() => setShowBookModal(true)} className="bg-blue-600 text-white px-10 py-5 rounded-[2.5rem] font-black uppercase text-xs tracking-widest shadow-2xl hover:bg-blue-700 transition-all flex items-center gap-4">
-            <Plus className="h-5 w-5" /> Book Appointment
+          <button onClick={() => setShowBookModal(true)} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+            <Plus className="h-4 w-4" /> Book Appointment
           </button>
         </div>
 
-        {myAppointments.length === 0 ? (
-          <div className="py-24 text-center bg-white rounded-[4rem] border-2 border-dashed border-slate-100">
-            <Calendar className="h-16 w-16 text-slate-200 mx-auto mb-6" />
-            <p className="text-slate-400 font-black uppercase text-xs tracking-widest mb-8">No appointments scheduled</p>
-            <button onClick={() => setShowBookModal(true)} className="bg-slate-900 text-white px-8 py-4 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all">Book Now</button>
-          </div>
-        ) : (
-          <div className="space-y-5">
-            {myAppointments.map(a => {
-              const doc = doctors.find(d => d.id === a.doctorId);
-              return (
-                <div key={a.id} className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-6 hover:shadow-xl transition-all">
-                  <div className="flex items-center gap-6">
-                    <div className="h-16 w-16 bg-blue-50 rounded-[1.5rem] flex items-center justify-center text-blue-600 shadow-sm flex-shrink-0">
-                      <Calendar className="h-7 w-7" />
-                    </div>
-                    <div>
-                      <p className="font-black text-xl text-slate-900 tracking-tighter leading-none mb-1">{doc?.name || `Doctor ${a.doctorId}`}</p>
-                      <p className="text-xs text-slate-500 font-bold">{doc?.specialization || doc?.department || 'General'}</p>
-                      <div className="flex items-center gap-3 mt-2">
-                        <Clock className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="text-xs font-bold text-slate-500">{a.date} · {a.time}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4 flex-shrink-0">
-                    <span className={`px-5 py-2 rounded-2xl text-[9px] font-black uppercase tracking-widest ${APT_STATUS[a.status] || 'bg-slate-100 text-slate-500'}`}>{a.status}</span>
-                    <span className={`px-4 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest ${a.priority === 'Emergency' ? 'bg-rose-100 text-rose-700' : a.priority === 'Urgent' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{a.priority}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+          {myAppointments.length === 0 ? (
+            <div className="py-16 text-center">
+              <Calendar className="h-10 w-10 text-gray-200 dark:text-gray-700 mx-auto mb-3" />
+              <p className="text-sm text-gray-400">No appointments yet</p>
+              <button onClick={() => setShowBookModal(true)} className="mt-3 text-sm text-blue-600 hover:text-blue-700 font-medium">Book your first appointment →</button>
+            </div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-800">
+                <tr>{['Doctor', 'Date & Time', 'Priority', 'Status', 'Actions'].map(h => <th key={h} className="text-left px-5 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {myAppointments.map(a => {
+                  const doc = doctors.find(d => d.id === a.doctorId);
+                  return (
+                    <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                      <td className="px-5 py-4">
+                        <div>
+                          <p className="font-semibold text-gray-900 dark:text-white">{doc?.name || 'Doctor'}</p>
+                          <p className="text-xs text-gray-400">{doc?.specialization || doc?.department || 'General'}</p>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <p className="font-medium text-gray-900 dark:text-white">{a.date}</p>
+                        <p className="text-xs text-gray-400 flex items-center gap-1"><Clock className="h-3 w-3" />{a.time}</p>
+                      </td>
+                      <td className="px-5 py-4"><span className={`text-xs font-medium px-2 py-0.5 rounded-full ${PRIORITY_BADGE[a.priority]}`}>{a.priority}</span></td>
+                      <td className="px-5 py-4"><span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_BADGE[a.status]}`}>{a.status}</span></td>
+                      <td className="px-5 py-4">
+                        {a.status === 'Scheduled' && (
+                          <div className="flex gap-2">
+                            <button onClick={() => { setShowRescheduleModal(a); setRescheduleForm({ date: a.date, time: a.time }); }} className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline">Reschedule</button>
+                            <span className="text-gray-200">|</span>
+                            <button onClick={() => handleCancel(a)} className="text-xs font-medium text-red-500 hover:text-red-600 hover:underline">Cancel</button>
+                          </div>
+                        )}
+                        {a.status !== 'Scheduled' && <span className="text-xs text-gray-300">—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
 
-        {/* Book Appointment Modal */}
+        {/* Book Modal */}
         {showBookModal && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-            <div className="bg-white w-full max-w-lg rounded-[4rem] shadow-2xl overflow-hidden animate-fade-in">
-              <div className="p-8 border-b border-slate-100 flex justify-between items-center">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl"><Calendar className="h-6 w-6" /></div>
-                  <h3 className="font-black text-xl text-slate-900 tracking-tighter uppercase">Book Appointment</h3>
-                </div>
-                <button onClick={() => setShowBookModal(false)} className="p-3 rounded-full hover:bg-slate-100 transition-all"><X className="h-5 w-5 text-slate-400" /></button>
+          <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowBookModal(false)}>
+            <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+              <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Book Appointment</h3>
+                <button onClick={() => setShowBookModal(false)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
               </div>
-              <div className="p-10 space-y-6">
+              <div className="p-5 space-y-4">
                 <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Doctor / Specialist</label>
-                  <select value={bookForm.doctorId} onChange={e => setBookForm(f => ({ ...f, doctorId: e.target.value }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500">
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Doctor / Specialist</label>
+                  <select value={bookForm.doctorId} onChange={e => setBookForm(f => ({ ...f, doctorId: e.target.value }))} className={inputCls}>
                     <option value="">Select a doctor…</option>
-                    {doctors.map(d => <option key={d.id} value={d.id}>{d.name}{d.specialization ? ` — ${d.specialization}` : ''}</option>)}
+                    {doctors.map(d => <option key={d.id} value={d.id}>{d.name}{d.specialization ? ` — ${d.specialization}` : d.department ? ` — ${d.department}` : ''}</option>)}
                   </select>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Date</label>
-                    <input type="date" value={bookForm.date} onChange={e => setBookForm(f => ({ ...f, date: e.target.value }))} min={new Date().toISOString().split('T')[0]} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Date</label>
+                    <input type="date" value={bookForm.date} onChange={e => setBookForm(f => ({ ...f, date: e.target.value }))} min={new Date().toISOString().split('T')[0]} className={inputCls} />
                   </div>
                   <div>
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Time</label>
-                    <input type="time" value={bookForm.time} onChange={e => setBookForm(f => ({ ...f, time: e.target.value }))} className="w-full bg-slate-50 rounded-2xl px-5 py-4 outline-none font-bold text-sm focus:ring-2 focus:ring-blue-500" />
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Time Slot</label>
+                    <select value={bookForm.time} onChange={e => setBookForm(f => ({ ...f, time: e.target.value }))} className={inputCls}>
+                      {['09:00 AM','09:30 AM','10:00 AM','10:30 AM','11:00 AM','11:30 AM','12:00 PM','02:00 PM','02:30 PM','03:00 PM','03:30 PM','04:00 PM','04:30 PM','05:00 PM'].map(t => <option key={t}>{t}</option>)}
+                    </select>
                   </div>
                 </div>
                 <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-3">Priority</label>
-                  <div className="grid grid-cols-3 gap-3">
-                    {(['Routine', 'Urgent', 'Emergency'] as const).map(p => (
-                      <button key={p} onClick={() => setBookForm(f => ({ ...f, priority: p }))} className={`py-3 rounded-2xl font-black uppercase text-[9px] tracking-widest transition-all border-2 ${bookForm.priority === p ? 'bg-slate-900 text-white border-slate-900 shadow-xl' : 'bg-slate-50 text-slate-500 border-slate-100 hover:border-slate-300'}`}>{p}</button>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Priority</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['Routine','Urgent','Emergency'] as const).map(p => (
+                      <button key={p} type="button" onClick={() => setBookForm(f => ({ ...f, priority: p }))} className={`py-2 rounded-md text-xs font-semibold border-2 transition-all ${bookForm.priority === p ? 'bg-blue-600 text-white border-blue-600' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300'}`}>{p}</button>
                     ))}
                   </div>
                 </div>
-                <button onClick={handleBookAppointment} className="w-full bg-blue-600 text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-blue-700 transition-all shadow-xl">Confirm Booking</button>
+                <div className="flex gap-3 pt-1">
+                  <button onClick={() => setShowBookModal(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                  <button onClick={handleBookAppointment} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">Confirm Booking</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Reschedule Modal */}
+        {showRescheduleModal && (
+          <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowRescheduleModal(null)}>
+            <div className="bg-white dark:bg-gray-900 w-full max-w-sm rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+              <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Reschedule Appointment</h3>
+                <button onClick={() => setShowRescheduleModal(null)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 text-xs text-blue-700 dark:text-blue-300">
+                  Current: {showRescheduleModal.date} at {showRescheduleModal.time}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">New Date</label>
+                    <input type="date" value={rescheduleForm.date} onChange={e => setRescheduleForm(f => ({ ...f, date: e.target.value }))} min={new Date().toISOString().split('T')[0]} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">New Time</label>
+                    <select value={rescheduleForm.time} onChange={e => setRescheduleForm(f => ({ ...f, time: e.target.value }))} className={inputCls}>
+                      {['09:00 AM','09:30 AM','10:00 AM','10:30 AM','11:00 AM','11:30 AM','12:00 PM','02:00 PM','02:30 PM','03:00 PM','03:30 PM','04:00 PM','04:30 PM','05:00 PM'].map(t => <option key={t}>{t}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button onClick={() => setShowRescheduleModal(null)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                  <button onClick={handleReschedule} className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">Reschedule</button>
+                </div>
               </div>
             </div>
           </div>
@@ -275,139 +385,91 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ currentUser, active
     );
   }
 
+  /* ── Medical Records tab ── */
   if (activeTab === 'records') {
     return (
-      <div className="space-y-10 animate-fade-in pb-20">
-        <h2 className="text-5xl font-black text-slate-900 tracking-tighter uppercase">Clinical Vault</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-           {myRecords.length > 0 ? myRecords.map(r => (
-             <div key={r.id} className="bg-white p-12 rounded-[4rem] shadow-sm border border-slate-100 flex flex-col justify-between group hover:shadow-2xl transition-all">
-                <div className="space-y-6">
-                   <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-black text-blue-600 uppercase tracking-widest bg-blue-50 px-4 py-2 rounded-full">{r.date}</span>
-                      <button 
-                        onClick={() => handleNarrate(r)} 
-                        className={`p-3 rounded-2xl transition-all ${isNarrating === r.id ? 'bg-blue-600 text-white animate-pulse shadow-xl shadow-blue-500/30' : 'bg-slate-50 text-slate-400 hover:text-blue-600'}`}
-                      >
-                         <Volume2 className="h-6 w-6" />
-                      </button>
-                   </div>
-                   <h3 className="text-3xl font-black text-slate-800 tracking-tight leading-none">{r.diagnosis}</h3>
-                   <div className="bg-slate-50 p-6 rounded-[2.5rem] border border-slate-100 shadow-inner">
-                      <p className="text-slate-500 font-bold italic text-sm">"{r.prescription}"</p>
-                   </div>
-                </div>
-                <button onClick={() => handleExportEMR(r)} className="mt-10 w-full bg-slate-900 text-white py-6 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-blue-600 transition-all flex items-center justify-center gap-3">
-                   <Download className="h-5 w-5" /> Export EMR Registry
-                </button>
-             </div>
-           )) : (
-             <div className="col-span-full py-20 text-center bg-white rounded-[4rem] border-2 border-dashed border-slate-100">
-               <p className="text-slate-400 font-black uppercase text-xs tracking-widest">No Medical Records Found</p>
-             </div>
-           )}
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Medical Records</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Your complete clinical history</p>
         </div>
+
+        {myRecords.length === 0 ? (
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg py-16 text-center">
+            <FileText className="h-10 w-10 text-gray-200 dark:text-gray-700 mx-auto mb-3" />
+            <p className="text-sm text-gray-400">No medical records found</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {myRecords.map(r => (
+              <div key={r.id} className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+                {/* Record header */}
+                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-gray-50 dark:bg-gray-800/50">
+                  <div className="flex items-center gap-3">
+                    <FileText className="h-4 w-4 text-indigo-600" />
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white">{r.diagnosis}</p>
+                      <p className="text-xs text-gray-400">{r.date}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleNarrate(r)} disabled={!!isNarrating} className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all ${isNarrating === r.id ? 'bg-indigo-100 text-indigo-700 animate-pulse' : 'border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
+                      <Volume2 className="h-3.5 w-3.5" /> {isNarrating === r.id ? 'Playing…' : 'Narrate'}
+                    </button>
+                    <button onClick={() => handleExportEMR(r)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-all">
+                      <Download className="h-3.5 w-3.5" /> Download
+                    </button>
+                  </div>
+                </div>
+                {/* Record details */}
+                <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {r.symptoms && (
+                    <div>
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Symptoms</p>
+                      <p className="text-sm text-gray-700 dark:text-gray-300">{r.symptoms}</p>
+                    </div>
+                  )}
+                  {r.prescription && (
+                    <div>
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1 flex items-center gap-1"><Pill className="h-3 w-3" /> Prescription</p>
+                      <p className="text-sm text-gray-700 dark:text-gray-300 italic">"{r.prescription}"</p>
+                    </div>
+                  )}
+                  {r.notes && (
+                    <div className="sm:col-span-2">
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">Clinical Notes</p>
+                      <p className="text-sm text-gray-700 dark:text-gray-300">{r.notes}</p>
+                    </div>
+                  )}
+                  {r.vitals && (
+                    <div className="sm:col-span-2">
+                      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Vitals</p>
+                      <div className="grid grid-cols-5 gap-2">
+                        {[
+                          { label: 'BP', value: r.vitals.bp },
+                          { label: 'HR', value: `${r.vitals.hr} bpm` },
+                          { label: 'Temp', value: r.vitals.temp },
+                          { label: 'SpO2', value: `${r.vitals.spo2}%` },
+                          { label: 'RR', value: `${r.vitals.respiration}/min` },
+                        ].map(v => (
+                          <div key={v.label} className="bg-gray-50 dark:bg-gray-800 rounded p-2 text-center">
+                            <p className="text-xs text-gray-400">{v.label}</p>
+                            <p className="text-sm font-bold text-gray-900 dark:text-white">{v.value}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
 
-  return (
-    <div className="space-y-16 animate-fade-in pb-24">
-      <div className="flex flex-col md:flex-row justify-between items-end gap-10">
-        <div className="flex items-center gap-12">
-          <div className="relative">
-             <div className="absolute -inset-4 bg-gradient-to-tr from-blue-600 via-emerald-500 to-amber-500 rounded-[4.5rem] blur-2xl opacity-20 animate-pulse"></div>
-             <img src={myProfile?.avatar || currentUser.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${currentUser.name}`} className="h-44 w-44 rounded-[4.5rem] object-cover relative z-10 border-8 border-white shadow-2xl" alt="Profile" />
-          </div>
-          <div>
-            <h1 className="text-8xl font-black text-slate-900 tracking-tighter uppercase leading-[0.85] mb-6">{myProfile?.name || currentUser.name}</h1>
-            <div className="flex items-center gap-8">
-               <div className="bg-emerald-50 text-emerald-600 px-8 py-3 rounded-[2.5rem] text-[10px] font-black uppercase tracking-widest border border-emerald-100 flex items-center gap-4 shadow-sm">
-                 <ShieldCheck className="h-6 w-6" /> Identity Secure
-               </div>
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-6">
-           <button onClick={async () => { setIsSearching(true); const res = await discoveryNearbyCenters("Integrated screenings"); setDiscoveryResults(res); setIsSearching(false); }} disabled={isSearching} className="bg-white px-10 py-8 rounded-[3.5rem] shadow-sm border border-slate-100 flex items-center gap-3 text-emerald-600 font-black text-[10px] uppercase tracking-widest hover:shadow-2xl transition-all disabled:opacity-50">
-             {isSearching ? <Loader2 className="h-6 w-6 animate-spin" /> : <MapPin className="h-6 w-6" />} Discover Hubs
-           </button>
-           <button onClick={handleAnimateRecovery} className="bg-slate-950 text-white px-14 py-10 rounded-[4rem] shadow-2xl font-black text-[10px] uppercase tracking-[0.5em] hover:bg-blue-600 transition-all flex items-center gap-6 group">
-             <VideoIcon className="h-8 w-8 text-amber-500 group-hover:rotate-12 transition-transform"/> Recovery Lab
-           </button>
-        </div>
-      </div>
-
-      {discoveryResults && (
-        <div className="bg-emerald-50 p-12 rounded-[5rem] border border-emerald-100 animate-fade-in relative overflow-hidden shadow-2xl">
-           <div className="flex items-center justify-between mb-10">
-              <h3 className="font-black text-emerald-900 uppercase text-sm tracking-widest flex items-center gap-4"><MapPin className="h-8 w-8"/> Nearby Hubs</h3>
-              <button onClick={() => setDiscoveryResults(null)} className="p-4 hover:bg-emerald-100 rounded-full transition-all text-emerald-400"><X className="h-8 w-8"/></button>
-           </div>
-           <p className="text-emerald-800 font-bold text-xl leading-relaxed mb-10 max-w-5xl">{discoveryResults.text}</p>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-         <div className="lg:col-span-5 bg-white rounded-[7rem] p-16 shadow-sm border border-slate-100 flex flex-col items-center justify-center space-y-16 min-h-[650px] relative overflow-hidden group">
-            <RestorationOrbit />
-            <div className="grid grid-cols-2 gap-12 w-full pt-16 border-t border-slate-50 relative z-10 text-center">
-               <div><p className="text-6xl font-black text-slate-900 tracking-tighter">72</p><p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mt-3">BPM Pulse</p></div>
-               <div><p className="text-6xl font-black text-slate-900 tracking-tighter">99<span className="text-2xl text-blue-500">%</span></p><p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mt-3">SPO2 Registry</p></div>
-            </div>
-         </div>
-
-         <div className="lg:col-span-7 space-y-12">
-            <div className="bg-slate-950 rounded-[7rem] p-16 text-white relative overflow-hidden flex flex-col justify-between min-h-[500px] shadow-2xl group border-8 border-slate-900">
-               <div className="absolute top-0 right-0 p-16 opacity-10 pointer-events-none group-hover:rotate-12 transition-transform duration-1000"><Waves className="h-[600px] w-[600px] text-blue-400" /></div>
-               <div>
-                  <h3 className="text-7xl font-black mb-10 tracking-tighter uppercase text-blue-400">Restoration Pulse</h3>
-                  <p className="text-slate-400 text-3xl font-medium max-w-2xl leading-relaxed">System telemetry confirms your status is within the <span className="text-white font-black italic">Emerald Threshold</span>. Cellular regeneration is active.</p>
-               </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-               <div className="bg-amber-50 border-4 border-amber-100 p-16 rounded-[6rem] group hover:shadow-2xl transition-all cursor-pointer relative overflow-hidden">
-                  <div className="p-10 bg-white rounded-[3rem] w-fit shadow-xl mb-12 text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-all"><Droplet className="h-12 w-12" /></div>
-                  <h4 className="text-5xl font-black text-amber-900 mb-6 tracking-tighter">Vedic Markers</h4>
-                  <p className="text-amber-700 font-medium text-xl leading-relaxed">Integrated Dosha mapping reveals stable Kapha harmony.</p>
-               </div>
-               <div className="bg-blue-50 border-4 border-blue-100 p-16 rounded-[6rem] group hover:shadow-2xl transition-all cursor-pointer relative overflow-hidden">
-                  <div className="p-10 bg-white rounded-[3rem] w-fit shadow-xl mb-12 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all"><BrainCircuit className="h-12 w-12" /></div>
-                  <h4 className="text-5xl font-black text-blue-900 mb-6 tracking-tighter">Neural Sync</h4>
-                  <p className="text-blue-700 font-medium text-xl leading-relaxed">Cognitive baseline indicates high neurological stability.</p>
-               </div>
-            </div>
-         </div>
-      </div>
-
-      {showVideoModal && (
-        <div className="fixed inset-0 bg-slate-900/95 z-[200] flex items-center justify-center p-8 backdrop-blur-3xl">
-           <div className="bg-white w-full max-w-4xl rounded-[6rem] overflow-hidden shadow-2xl animate-fade-in flex flex-col">
-              <div className="p-10 border-b bg-slate-50 flex justify-between items-center">
-                 <h2 className="text-4xl font-black text-slate-900 tracking-tighter uppercase">Recovery Visualization</h2>
-                 <button onClick={() => setShowVideoModal(false)} className="p-4 hover:bg-slate-200 rounded-full transition-all text-slate-400"><X className="h-8 w-8" /></button>
-              </div>
-              <div className="p-16 flex flex-col items-center justify-center min-h-[500px]">
-                 {isGeneratingVideo ? (
-                    <div className="text-center space-y-12">
-                       <Loader2 className="h-24 w-24 animate-spin text-blue-600 mx-auto" />
-                       <p className="text-4xl font-black text-slate-900 tracking-tighter">Synthesizing Recovery Node...</p>
-                    </div>
-                 ) : videoUrl ? (
-                    <div className="w-full space-y-10 animate-fade-in text-center">
-                       <video src={videoUrl} controls className="w-full rounded-[3.5rem] shadow-2xl border-4 border-slate-50" autoPlay loop muted />
-                    </div>
-                 ) : (
-                    <p className="text-slate-400 font-black">Waiting for synthesis trigger...</p>
-                 )}
-              </div>
-           </div>
-        </div>
-      )}
-    </div>
-  );
+  return null;
 };
 
 export default PatientDashboard;
-

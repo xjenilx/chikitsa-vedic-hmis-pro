@@ -51,8 +51,8 @@ const AdminDashboard: React.FC = () => {
   const [searchBeds, setSearchBeds] = useState('');
   const [showOnboard, setShowOnboard] = useState(false);
   const [showEditStaff, setShowEditStaff] = useState<User | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', role: Role.DOCTOR, email: '', department: '', status: 'Online' as User['status'] });
-  const [newStaff, setNewStaff] = useState({ name: '', role: Role.DOCTOR, email: '', department: '' });
+  const [editForm, setEditForm] = useState({ name: '', role: Role.DOCTOR, email: '', department: '', specialization: '', status: 'Online' as User['status'] });
+  const [newStaff, setNewStaff] = useState({ name: '', role: Role.DOCTOR, email: '', department: '', specialization: '' });
   const { toast } = useToast();
 
   useEffect(() => {
@@ -80,10 +80,10 @@ const AdminDashboard: React.FC = () => {
 
   const handleOnboard = () => {
     if (!newStaff.name.trim() || !newStaff.email.trim()) { toast.error('Name and email are required.', 'Validation'); return; }
-    addUser({ id: generateId(), name: newStaff.name.trim(), role: newStaff.role, email: newStaff.email.trim(), department: newStaff.department || undefined, status: 'Online', avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newStaff.name)}&backgroundColor=b6e3f4` });
+    addUser({ id: generateId(), name: newStaff.name.trim(), role: newStaff.role, email: newStaff.email.trim(), department: newStaff.department || undefined, specialization: newStaff.specialization || undefined, status: 'Online', avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(newStaff.name)}&backgroundColor=b6e3f4` });
     toast.success(`${newStaff.name.trim()} added to staff registry.`, 'Staff added');
     setShowOnboard(false);
-    setNewStaff({ name: '', role: Role.DOCTOR, email: '', department: '' });
+    setNewStaff({ name: '', role: Role.DOCTOR, email: '', department: '', specialization: '' });
     refresh();
   };
 
@@ -139,9 +139,9 @@ const AdminDashboard: React.FC = () => {
       {/* KPI strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <KpiCard label="Total Patients" value={patientsCount} sub="Registered in system" icon={Users} color="bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400" />
-        <KpiCard label="Bed Occupancy" value={`${occupancyPct}%`} sub={`${occupiedBeds} / ${totalBeds} beds`} icon={Bed} color="bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400" />
-        <KpiCard label="Revenue Settled" value={liveRevenue > 0 ? `₹${(liveRevenue / 1000).toFixed(0)}K` : '₹0'} sub="From paid invoices" icon={DollarSign} color="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400" />
-        <KpiCard label="Active Staff" value={users.filter(u => u.status === 'Online').length} sub={`${users.length} total registered`} icon={Shield} color="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400" />
+        <KpiCard label="Total Doctors" value={users.filter(u => u.role === 'Doctor').length} sub={`${users.filter(u => u.role === 'Doctor' && u.status === 'Online').length} on duty`} icon={Activity} color="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400" />
+        <KpiCard label="Total Revenue" value={liveRevenue > 0 ? `₹${(liveRevenue / 1000).toFixed(0)}K` : '₹0'} sub="Settled invoices" icon={DollarSign} color="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400" />
+        <KpiCard label="Bed Occupancy" value={`${occupancyPct}%`} sub={`${occupiedBeds} / ${totalBeds} beds occupied`} icon={Bed} color={occupancyPct > 80 ? 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400' : 'bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400'} />
       </div>
 
       {/* Alert strip */}
@@ -295,7 +295,7 @@ const AdminDashboard: React.FC = () => {
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
-                      {['Name', 'Role', 'Department', 'Email', 'Status', ''].map(h => (
+                      {['Name', 'Role', 'Specialization', 'Department', 'Email', 'Status', ''].map(h => (
                         <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>
                       ))}
                     </tr>
@@ -314,6 +314,7 @@ const AdminDashboard: React.FC = () => {
                           </div>
                         </td>
                         <td className="px-4 py-3"><span className="text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-2 py-0.5 rounded font-medium">{u.role}</span></td>
+                        <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{u.specialization || <span className="text-gray-300">—</span>}</td>
                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{u.department || '—'}</td>
                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{u.email || '—'}</td>
                         <td className="px-4 py-3">
@@ -324,7 +325,7 @@ const AdminDashboard: React.FC = () => {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1">
-                            <button onClick={() => { setEditForm({ name: u.name, role: u.role, email: u.email || '', department: u.department || '', status: u.status }); setShowEditStaff(u); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-all"><Edit2 className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => { setEditForm({ name: u.name, role: u.role, email: u.email || '', department: u.department || '', specialization: u.specialization || '', status: u.status }); setShowEditStaff(u); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-all"><Edit2 className="h-3.5 w-3.5" /></button>
                           </div>
                         </td>
                       </tr>
@@ -396,6 +397,7 @@ const AdminDashboard: React.FC = () => {
                 </div>
                 <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Department</label><input value={newStaff.department} onChange={e => setNewStaff(s => ({ ...s, department: e.target.value }))} className={inputCls} placeholder="e.g. Cardiology" /></div>
               </div>
+              <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Specialization</label><input value={newStaff.specialization} onChange={e => setNewStaff(s => ({ ...s, specialization: e.target.value }))} className={inputCls} placeholder="e.g. Interventional Cardiology" /></div>
               <div><label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Email *</label><input type="email" value={newStaff.email} onChange={e => setNewStaff(s => ({ ...s, email: e.target.value }))} className={inputCls} placeholder="name@chikitsa.com" /></div>
               <div className="flex gap-3 pt-2">
                 <button onClick={() => setShowOnboard(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>

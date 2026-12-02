@@ -38,6 +38,35 @@ const LabDashboard: React.FC<Props> = ({ readOnly = false }) => {
     setSelectedTest(null); setResultInput('');
   };
 
+  const handlePrintReport = (t: LabTest) => {
+    if (!t.result) { toast.warning('No result to print yet.', 'No result'); return; }
+    const lines = [
+      `╔══════════════════════════════════════════════╗`,
+      `║           CHIKITSA — LAB REPORT               ║`,
+      `╚══════════════════════════════════════════════╝`,
+      ``,
+      `Test     : ${t.testName}`,
+      `Patient  : ${t.patientName} (${t.patientId})`,
+      `Status   : ${t.status}`,
+      ``,
+      `── FINDINGS ───────────────────────────────────`,
+      ``,
+      t.result,
+      ``,
+      `════════════════════════════════════════════════`,
+      `  Chikitsa Clinical Laboratory`,
+      `  Report generated: ${new Date().toLocaleString('en-IN')}`,
+      `  This report is computer-generated and valid without signature.`,
+    ].join('\n');
+    const blob = new Blob([lines], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LabReport_${t.patientName.replace(/\s+/g, '_')}_${t.testName.replace(/\s+/g, '_')}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('Report downloaded.', 'Printed');
+  };
   const handleCreateTest = () => {
     if (!newTest.patientId || !newTest.testName.trim()) { toast.error('Select a patient and enter a test name.', 'Missing details'); return; }
     const p = patients.find(x => x.id === newTest.patientId);
@@ -131,7 +160,11 @@ const LabDashboard: React.FC<Props> = ({ readOnly = false }) => {
                       <button onClick={() => { setSelectedTest(t); setResultInput(''); }} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-all">
                         <Upload className="h-3 w-3" /> Record
                       </button>
-                    ) : <span className="text-xs text-gray-300">Archived</span>}
+                    ) : (
+                      <button onClick={() => handlePrintReport(t)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">
+                        <Activity className="h-3 w-3" /> Print Report
+                      </button>
+                    )}
                   </td>
                 )}
               </tr>
