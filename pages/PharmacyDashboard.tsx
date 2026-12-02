@@ -6,20 +6,28 @@ import {
   Filter, Smartphone, Plus, Package, Zap, ChevronRight, 
   History, ShieldAlert, CheckCircle2, Minus, Barcode, Calendar, ArrowUpDown, Layers, Activity
 } from 'lucide-react';
-import { getInventory, updateMedicine, addNotification } from '../services/mockDatabase';
-import { Medicine } from '../types';
+import { getInventory, updateMedicine, addNotification, sellMedicine, getPatients, generateId, createBill } from '../services/mockDatabase';
+import { Medicine, Patient } from '../types';
+import { useToast } from '../components/Toast';
 
 interface PharmacyDashboardProps {
   view?: 'inventory' | 'billing' | 'prescriptions';
 }
 
 const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory' }) => {
+  const { toast } = useToast();
+  const [activeView, setActiveView] = useState<'inventory' | 'sell'>('inventory');
   const [inventory, setInventory] = useState<Medicine[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState('All');
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'expiry'>('name');
   const [showCriticalOnly, setShowCriticalOnly] = useState(false);
   const [selectedMedicine, setSelectedMedicine] = useState<Medicine | null>(null);
+  // Sell flow state
+  const [sellForm, setSellForm] = useState({ medicineId: '', patientId: '', qty: 1, paymentMethod: 'Cash' as 'Cash'|'Card'|'UPI'|'Insurance' });
+  const [showSellModal, setShowSellModal] = useState(false);
+  const [sellHistory, setSellHistory] = useState<{id:string; medicineName:string; qty:number; total:number; patientName:string; date:string; paymentMethod:string}[]>([]);
 
   useEffect(() => {
     refresh();
@@ -30,6 +38,7 @@ const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory
 
   const refresh = () => {
     setInventory(getInventory());
+    setPatients(getPatients());
   };
 
   const handleStockAdjust = (id: string, amount: number) => {
@@ -58,6 +67,28 @@ const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory
         addNotification({ title: 'Low Stock Alert', message: `${med.name} set to ${num} units (min ${med.minStockLevel}).`, timestamp: 'Just now', read: false, type: 'warning' });
       }
     }
+  };
+
+  const handleSellMedicine = () => {
+    if (!sellForm.medicineId) { toast.error('Select a medicine.', 'Missing'); return; }
+    if (sellForm.qty < 1) { toast.error('Quantity must be at least 1.', 'Invalid qty'); return; }
+    const med = inventory.find(m => m.id === sellForm.medicineId);
+    if (!med) return;
+    if (med.stock < sellForm.qty) { toast.error(`Only ${med.stock} units available.`, 'Out of stock'); return; }
+    const patient = patients.find(p => p.id === sellForm.patientId);
+    const success = sellMedicine(sellForm.medicineId, sellForm.qty);
+    if (!success) { toast.error('Could not dispense. Please try again.', 'Error'); return; }
+    const total = med.price * sellForm.qty;
+    // Create a bill for this dispensing
+    if (patient) {
+      createBill({ id: generateId(), patientId: patient.id, patientName: patient.name, date: new Date().toISOString().split('T')[0], items: [{ description: `${med.name} x${sellForm.qty}`, cost: total }], total, status: 'Unpaid', paymentMethod: sellForm.paymentMethod });
+    }
+    setSellHistory(h => [{ id: generateId(), medicineName: med.name, qty: sellForm.qty, total, patientName: patient?.name || 'Walk-in', date: new Date().toISOString().split('T')[0], paymentMethod: sellForm.paymentMethod }, ...h]);
+    addNotification({ title: 'Medicine Dispensed', message: `${med.name} ×${sellForm.qty} to ${patient?.name || 'walk-in'} — ₹${total.toLocaleString()}`, timestamp: 'Just now', read: false, type: 'success' });
+    toast.success(`${med.name} ×${sellForm.qty} dispensed. Total: ₹${total.toLocaleString()}`, 'Dispensed');
+    setSellForm({ medicineId: '', patientId: '', qty: 1, paymentMethod: 'Cash' });
+    setShowSellModal(false);
+    refresh();
   };
 
   const categories = ['All', ...Array.from(new Set(inventory.map(m => m.category)))];
@@ -93,30 +124,138 @@ const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory
   const highRiskExpiryCount = inventory.filter(m => getExpiryRisk(m.expiryDate).level === 3).length;
 
   return (
-    <div className="space-y-12 pb-24 animate-fade-in">
-      {/* Header & Intelligence Panel */}
-      <div className="flex flex-col xl:flex-row justify-between items-end gap-10">
+    <div className="space-y-5 pb-10 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-7xl font-black text-slate-900 tracking-tighter uppercase leading-none">Supply Node</h2>
-          <p className="text-slate-500 font-bold uppercase text-[10px] tracking-[0.4em] mt-4 flex items-center gap-3">
-             <Activity className="h-4 w-4 text-emerald-500" /> Logistics • Procurement Precision • Batch Intel
-          </p>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Pharmacy</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Inventory management, dispensing, and expiry alerts</p>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 w-full xl:w-auto">
-           <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-6">
-              <div className="p-4 bg-rose-50 rounded-2xl text-rose-600"><AlertTriangle className="h-6 w-6"/></div>
-              <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Shortages</p><p className="text-2xl font-black text-slate-900">{criticalCount}</p></div>
-           </div>
-           <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-6">
-              <div className="p-4 bg-amber-50 rounded-2xl text-amber-600"><Calendar className="h-6 w-6"/></div>
-              <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Expiry Risk</p><p className="text-2xl font-black text-slate-900">{highRiskExpiryCount}</p></div>
-           </div>
-           <div className="hidden md:flex bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm items-center gap-6">
-              <div className="p-4 bg-blue-50 rounded-2xl text-blue-600"><Warehouse className="h-6 w-6"/></div>
-              <div><p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">SKU Count</p><p className="text-2xl font-black text-slate-900">{inventory.length}</p></div>
-           </div>
+        <div className="flex gap-3">
+          <div className="flex bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-1">
+            <button onClick={() => setActiveView('inventory')} className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${activeView === 'inventory' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>Inventory</button>
+            <button onClick={() => setActiveView('sell')} className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${activeView === 'sell' ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>Dispensing</button>
+          </div>
+          {activeView === 'sell' && (
+            <button onClick={() => setShowSellModal(true)} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">
+              <ShoppingCart className="h-4 w-4" /> Sell Medicine
+            </button>
+          )}
         </div>
       </div>
+
+      {/* KPI strip — always visible */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 flex items-center gap-4">
+          <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center"><Layers className="h-4 w-4 text-blue-600" /></div>
+          <div><p className="text-xs text-gray-500">Total SKUs</p><p className="text-xl font-bold text-gray-900 dark:text-white">{inventory.length}</p></div>
+        </div>
+        <div className={`bg-white dark:bg-gray-900 border rounded-lg p-4 flex items-center gap-4 ${criticalCount > 0 ? 'border-amber-200 dark:border-amber-800' : 'border-gray-200 dark:border-gray-800'}`}>
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${criticalCount > 0 ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50 dark:bg-gray-800'}`}><AlertTriangle className={`h-4 w-4 ${criticalCount > 0 ? 'text-amber-600' : 'text-gray-400'}`} /></div>
+          <div><p className="text-xs text-gray-500">Low Stock</p><p className={`text-xl font-bold ${criticalCount > 0 ? 'text-amber-600' : 'text-gray-900 dark:text-white'}`}>{criticalCount}</p></div>
+        </div>
+        <div className={`bg-white dark:bg-gray-900 border rounded-lg p-4 flex items-center gap-4 ${highRiskExpiryCount > 0 ? 'border-red-200 dark:border-red-800' : 'border-gray-200 dark:border-gray-800'}`}>
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${highRiskExpiryCount > 0 ? 'bg-red-50 dark:bg-red-900/20' : 'bg-gray-50 dark:bg-gray-800'}`}><Calendar className={`h-4 w-4 ${highRiskExpiryCount > 0 ? 'text-red-600' : 'text-gray-400'}`} /></div>
+          <div><p className="text-xs text-gray-500">Expiry Risk</p><p className={`text-xl font-bold ${highRiskExpiryCount > 0 ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>{highRiskExpiryCount}</p></div>
+        </div>
+      </div>
+
+      {/* ── DISPENSING VIEW ── */}
+      {activeView === 'sell' && (
+        <div className="space-y-5">
+          {sellHistory.length > 0 && (
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Today's Dispensing History</h3>
+              </div>
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-800">
+                  <tr>{['Medicine', 'Patient', 'Qty', 'Total', 'Method', 'Date'].map(h => <th key={h} className="text-left px-5 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400">{h}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {sellHistory.map(s => (
+                    <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                      <td className="px-5 py-3 font-medium text-gray-900 dark:text-white">{s.medicineName}</td>
+                      <td className="px-5 py-3 text-gray-600 dark:text-gray-300">{s.patientName}</td>
+                      <td className="px-5 py-3 text-gray-600 dark:text-gray-300">{s.qty}</td>
+                      <td className="px-5 py-3 font-semibold text-gray-900 dark:text-white">₹{s.total.toLocaleString()}</td>
+                      <td className="px-5 py-3"><span className="text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-2 py-0.5 rounded font-medium">{s.paymentMethod}</span></td>
+                      <td className="px-5 py-3 text-gray-400">{s.date}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {sellHistory.length === 0 && (
+            <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg py-16 text-center">
+              <ShoppingCart className="h-10 w-10 text-gray-200 dark:text-gray-700 mx-auto mb-3" />
+              <p className="text-sm text-gray-400">No dispensing transactions yet today</p>
+              <button onClick={() => setShowSellModal(true)} className="mt-3 text-sm text-blue-600 hover:text-blue-700 font-medium">Record first sale →</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── SELL MEDICINE MODAL ── */}
+      {showSellModal && (
+        <div className="fixed inset-0 bg-black/40 z-[100] flex items-center justify-center p-4" onClick={() => setShowSellModal(false)}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-xl border border-gray-200 dark:border-gray-800 overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Dispense / Sell Medicine</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Stock will be deducted automatically</p>
+              </div>
+              <button onClick={() => setShowSellModal(false)} className="p-1.5 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Medicine *</label>
+                <select value={sellForm.medicineId} onChange={e => setSellForm(f => ({ ...f, medicineId: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">Select medicine…</option>
+                  {inventory.filter(m => m.stock > 0).map(m => <option key={m.id} value={m.id}>{m.name} — ₹{m.price} — {m.stock} in stock</option>)}
+                </select>
+                {sellForm.medicineId && (() => { const m = inventory.find(x => x.id === sellForm.medicineId); return m ? <p className="text-xs text-gray-400 mt-1">Available: {m.stock} units · ₹{m.price}/unit</p> : null; })()}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Patient (optional)</label>
+                <select value={sellForm.patientId} onChange={e => setSellForm(f => ({ ...f, patientId: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="">Walk-in customer</option>
+                  {patients.map(p => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Quantity *</label>
+                  <input type="number" min={1} value={sellForm.qty} onChange={e => setSellForm(f => ({ ...f, qty: Math.max(1, Number(e.target.value)) }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">Payment Method</label>
+                  <select value={sellForm.paymentMethod} onChange={e => setSellForm(f => ({ ...f, paymentMethod: e.target.value as typeof sellForm.paymentMethod }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="Cash">Cash</option>
+                    <option value="Card">Card</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Insurance">Insurance</option>
+                  </select>
+                </div>
+              </div>
+              {sellForm.medicineId && sellForm.qty > 0 && (() => { const m = inventory.find(x => x.id === sellForm.medicineId); return m ? (
+                <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg p-3">
+                  <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Total: ₹{(m.price * sellForm.qty).toLocaleString()}</p>
+                  <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5">{sellForm.qty} × ₹{m.price} = ₹{(m.price * sellForm.qty).toLocaleString()}</p>
+                </div>
+              ) : null; })()}
+              <div className="flex gap-3 pt-1">
+                <button onClick={() => setShowSellModal(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
+                <button onClick={handleSellMedicine} className="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md transition-all shadow-sm">Confirm Dispensing</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── INVENTORY VIEW ── */}
+      {activeView === 'inventory' && (<div className="space-y-5">
 
       {/* Advanced Search & Command Bar */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center bg-white p-6 rounded-[4rem] shadow-sm border border-slate-100">
@@ -409,6 +548,8 @@ const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory
         </div>
       )}
     </div>
+    )}
+  </div>
   );
 };
 

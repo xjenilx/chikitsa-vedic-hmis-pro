@@ -225,7 +225,11 @@ const LabDashboard: React.FC<Props> = ({ readOnly = false }) => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">Test Name</label>
-                <input value={newTest.testName} onChange={e => setNewTest(t => ({ ...t, testName: e.target.value }))} placeholder="e.g. Complete Blood Count" className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input value={newTest.testName} onChange={e => setNewTest(t => ({ ...t, testName: e.target.value }))} placeholder="e.g. Complete Blood Count" className="w-full px-3 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500" list="test-name-list" />
+                <datalist id="test-name-list">
+                  {['Complete Blood Count (CBC)','Blood Sugar (Fasting)','Blood Sugar (Post-Prandial)','HbA1c','Lipid Profile','Liver Function Test (LFT)','Kidney Function Test (KFT)','Thyroid Profile (TSH/T3/T4)','Urine Routine & Microscopy','Troponin I (High Sensitivity)','Chest X-Ray (PA View)','X-Ray Abdomen (Erect)','X-Ray Spine (Lumbar AP/Lat)','X-Ray Skull','ECG 12-Lead','Echocardiography','MRI Brain (Without Contrast)','CT Scan Abdomen & Pelvis','Ultrasound Abdomen','Bone Density (DEXA Scan)','Dengue NS1 Antigen','Malaria Antigen Test','COVID-19 RT-PCR','Blood Culture & Sensitivity','Sputum AFB (TB Test)','Serum Creatinine','Uric Acid','HBsAg (Hepatitis B)','HIV ELISA','Widal Test'].map(t => <option key={t} value={t} />)}
+                </datalist>
+                <p className="text-xs text-gray-400 mt-1">Type or pick from common tests (blood, X-ray, ECG, MRI, etc.)</p>
               </div>
               <div className="flex gap-3 pt-1">
                 <button onClick={() => setShowNewModal(false)} className="flex-1 px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 transition-all">Cancel</button>
