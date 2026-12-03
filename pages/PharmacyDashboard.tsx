@@ -547,9 +547,8 @@ const PharmacyDashboard: React.FC<PharmacyDashboardProps> = ({ view = 'inventory
            </div>
         </div>
       )}
+      </div>)}
     </div>
-    )}
-  </div>
   );
 };
 
